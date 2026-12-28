@@ -92,6 +92,20 @@ for (px, pz), y, ok in zip(path, ph_s, inside):
 blend = smooth(26, 6.5, dist)
 H = H * (1 - blend) + near * blend
 
+# ---------- cover dunes: crescents with the steep side away from the hill, where waves gather out of sight ----------
+HILL = np.array([0., -11.])
+cover = [(-14, 118, 30, 4.6), (-2, 160, 32, 5.2), (16, 128, 20, 4.8), (22, 172, 34, 5.4), (-20, 196, 38, 5.6), (10, 214, 34, 5.8), (33, 222, 40, 5.8), (-6, 252, 40, 6.2),
+         (20, 268, 40, 6.2), (42, 158, 26, 5.0), (66, 176, 36, 5.4), (84, 214, 40, 5.8), (-44, 142, 34, 5.0), (-60, 186, 40, 5.6), (-78, 140, 34, 5.0), (-88, 196, 42, 5.8), (-36, 236, 42, 6.0), (-104, 160, 36, 5.2)]
+cr, cb = np.hypot(X - HILL[0], Z - HILL[1]), np.arctan2(X - HILL[0], -(Z - HILL[1]))
+wobble = fbm(X / 38, Z / 38, 3, 141) * 5
+for deg, rad, half, high in cover:
+    along = ((cb - np.radians(deg) + np.pi) % (2 * np.pi) - np.pi) * cr / half
+    out_ = cr - rad - wobble - np.minimum(along**2, 1.5) * 9  # horns trail outward, away from the hill
+    crest = high * np.clip(1 - along**2, 0, 1)
+    lee = np.maximum(crest * 2.75, .5)
+    shape = np.where(out_ < 0, smooth(-26, 0, out_), 1 - smooth(0, 1, out_ / lee))
+    H += crest * shape * smooth(7, 20, dist)
+
 # ---------- walkability: map must be sealed by dunes ----------
 gz, gx = np.gradient(H); slope = np.degrees(np.arctan(np.hypot(gx, gz)))
 walk = slope < 34.5

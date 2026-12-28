@@ -7,7 +7,8 @@
 [ext_resource type="Script" path="res://game/weapons/bullets.gd" id="5"]
 [ext_resource type="Shader" path="res://world/shaders/sky.gdshader" id="7"]
 [ext_resource type="Texture2D" path="res://assets/hdri/qwantani_noon_puresky.hdr" id="8"]
-[ext_resource type="Script" path="res://game/world/range.gd" id="9"]
+[ext_resource type="Script" path="res://game/waves/crates.gd" id="9"]
+[ext_resource type="Script" path="res://game/waves/wave_loop.gd" id="13"]
 [ext_resource type="Shader" path="res://world/shaders/shimmer.gdshader" id="10"]
 [ext_resource type="Script" path="res://game/world/gore.gd" id="11"]
 [ext_resource type="Script" path="res://game/zombies/horde.gd" id="12"]
@@ -84,7 +85,10 @@ shadow_normal_bias = 1.8
 
 [node name="Desert" parent="." instance=ExtResource("2")]
 
-[node name="Range" type="Node3D" parent="."]
+[node name="Waves" type="Node" parent="."]
+script = ExtResource("13")
+
+[node name="Crates" type="Node3D" parent="."]
 script = ExtResource("9")
 
 [node name="Player" parent="." instance=ExtResource("3")]

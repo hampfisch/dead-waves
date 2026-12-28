@@ -50,7 +50,6 @@ d = 16.; w = np.zeros(int(SR * d)); n = noise(d)
 for lo, hi, r, s in ((70, 260, .13, 0), (220, 700, .21, 2), (600, 1700, .33, 4)):
     m = .55 + .45 * np.sin(2 * np.pi * np.round(r * d) / d * t(d) + s) * np.sin(2 * np.pi * 2 / d * t(d) + s); w += norm(band(n, lo, hi)) * m * (240 / lo)**.35
 save("wind_loop", w, .5, .0001)
-print("SOUNDS", len(os.listdir(OUT)))
 # ---- milestone 2: pistol, zombies, player
 d = 1.6; x = np.zeros(int(SR * d)); put(x, norm(noise(.02)) * np.exp(-t(.02) * 260), 0, 1.1); put(x, norm(band(noise(.3), 160, 3800)) * np.exp(-t(.3) * 30), .001, 1.3); put(x, np.sin(2 * np.pi * 95 * t(.2)) * np.exp(-t(.2) * 24), .001, .7); x = np.tanh(x * 2)
 save("pistol_shot", x + norm(band(noise(d), 90, 1300)) * np.exp(-t(d) * 4.5) * np.minimum(1, t(d) * 30) * .13, .8, .3)
@@ -68,4 +67,5 @@ for i in range(3):
     a = np.zeros(int(SR * .7)); put(a, norm(band(noise(.4), 70, 700)) * np.exp(-t(.4) * 15), 0, 1.2); put(a, click(900 + 200 * i, .03), 0, .5); put(a, norm(band(noise(.6), 1200, 5200)) * np.exp(-t(.6) * 9) * np.abs(np.sin(2 * np.pi * (31 + 5 * i) * t(.6)))**3, .02, .6); save(f"head_burst_{i+1}", a, .9)
     a = np.zeros(int(SR * .45)); put(a, norm(band(noise(.2), 60, 500)) * np.exp(-t(.2) * 26), 0, 1.2); k = np.linspace(0, 1, int(SR * .4)); put(a, voice(.4, lambda u: 150 + 12 * i - 50 * u, .06, .5, ((350, 750, 1), (1000, 1700, .5)), 70 + i) * np.minimum(1, k * 25) * (1 - k)**1.5, .03, .7); save(f"player_hurt_{i+1}", a, .7)
 d_ = 1.6; k = np.linspace(0, 1, int(SR * d_)); a = voice(d_, lambda u: 140 - 70 * u, .06, .8, ((300, 700, 1), (900, 1500, .4)), 90) * np.minimum(1, k * 20) * (1 - k)**1.6; put(a, norm(band(noise(.4), 50, 400)) * np.exp(-t(.4) * 14), .75, .9); save("player_death", a, .7, .2)
+a = np.zeros(int(SR * .7)); [put(a, click(f), at, g) for at, f, g in ((0, 380, 1.2), (.13, 1700, .5), (.17, 2100, .4), (.22, 1850, .5), (.27, 2300, .35), (.42, 520, 1.1))]; save("ammo_pickup", a, .5)
 print("SOUNDS", len(os.listdir(OUT)))

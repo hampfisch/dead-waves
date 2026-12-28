@@ -159,6 +159,10 @@ func _road(points: Array) -> void:
 	st.set_material(load(OUT + "road_material.tres"))
 	var mi := MeshInstance3D.new()
 	mi.name = "Road"
+	var line := PackedVector3Array()
+	for p: Array in points:
+		line.append(Vector3(p[0], p[2], p[1]))
+	mi.set_meta("line", line)  # crates are placed along it
 	mi.mesh = st.commit()
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_add(mi)

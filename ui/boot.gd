@@ -9,6 +9,7 @@ var _started := false
 var _died := false
 var _heading: Label
 var _play_button: Button
+var _results := Label.new()
 
 @onready var _view: SubViewport = $View
 var _t0 := Time.get_ticks_msec()
@@ -71,6 +72,9 @@ func _build_menu() -> void:
 	title.add_theme_font_size_override("font_size", 40)
 	_heading = title
 	_menu.add_child(title)
+	_results.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_results.name = "Results"
+	_menu.add_child(_results)
 	_play_button = _button("Play", _play)
 	_button("Restart", func() -> void:
 		game.restart()
@@ -102,6 +106,7 @@ func _build_menu() -> void:
 func _button(text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
+	b.name = text
 	b.pressed.connect(action)
 	_menu.add_child(b)
 	return b
@@ -131,10 +136,25 @@ func _show_menu(title: bool) -> void:
 	_menu.visible = true
 	_back.visible = true
 	_heading.text = "You died" if _died else ProjectSettings.get_setting("application/config/name")
-	_play_button.visible = not _died
+	for item in _menu.get_children():  # settings can wait until the next pause
+		item.visible = not _died or item.name in ["Heading", "Restart", "Quit"]
+	_play_button.text = "Resume" if _started and not _died else "Play"
+	(_menu.get_node("Restart") as Button).visible = _started
+	_show_results()
 	_back.color.a = 0.45 if not title else 0.35
 	game.set_playing(false)
 	get_tree().paused = not title
+
+
+func _show_results() -> void:
+	var s := game.waves.score
+	var best := "Best score  %s      Highest wave  %d" % [Score.grouped(s.best_points), s.best_wave]
+	_results.visible = _died or s.best_wave > 0
+	if _died:
+		_results.text = "Wave  %d%s\nScore  %s%s\nKills  %d      Headshots  %d      Longest  %d m\n\n%s\n" % [game.waves.wave, "   new best" if s.new_best_wave else "",
+			Score.grouped(s.points), "   new best" if s.new_best_points else "", s.kills, s.headshots, roundi(s.longest), best]
+	else:
+		_results.text = best
 
 
 func _hide_menu() -> void:
@@ -157,7 +177,6 @@ func _on_died() -> void:
 func _play() -> void:
 	_started = true
 	_died = false
-	game.horde.wanted = Data.zombies.get_value("test", "alive")
 	_hide_menu()
 	game.set_playing(true)
 

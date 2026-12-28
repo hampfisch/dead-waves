@@ -24,7 +24,8 @@ var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 @onready var sun: DirectionalLight3D = $Sun
 @onready var environment: Environment = $Environment.environment
 @onready var shimmer: MeshInstance3D = $Shimmer
-@onready var shooting_range: ShootingRange = $Range
+@onready var waves: WaveLoop = $Waves
+@onready var crates: Crates = $Crates
 
 
 func _ready() -> void:
@@ -46,6 +47,8 @@ func _ready() -> void:
 	bullets.horde = horde
 	player.horde = horde
 	horde.struck_player.connect(_on_struck)
+	crates.setup(self)
+	waves.setup(self)
 	hud.setup(self)
 	Settings.changed.connect(_apply_quality)
 	_apply_quality()
@@ -90,15 +93,10 @@ func _on_hit(info: Dictionary) -> void:
 		hud.hit_marker(info.part == Wounds.HEAD)
 		horde.hit(info)
 		return
-	var target: Node = info.collider
-	while target and not target is RangeTarget:
-		target = target.get_parent()
-	if target:
-		var zone: String = target.take_hit(info)
+	if crates.is_ancestor_of(info.collider):
 		effects.impact(info.position, info.normal, "steel", info.velocity)
 		effects.mark(info.position, info.normal, info.collider)
-		Sfx.play_at("steel_hit", info.position, 12.0)
-		hud.hit_marker(zone == "head")
+		Sfx.play_at("steel_hit", info.position, 6.0)
 	else:
 		var rock: bool = info.collider.name == "RockBody"
 		effects.impact(info.position, info.normal, "rock" if rock else "sand", info.velocity)
@@ -113,6 +111,7 @@ func _on_struck(damage: float, from: Vector3) -> void:
 		player.controls_on = false
 		playing = false
 		Sfx.play("player_death")
+		waves.over()
 		player_died.emit()
 
 
@@ -120,6 +119,8 @@ func restart() -> void:
 	bullets.clear_all()
 	horde.clear_all()
 	gore.clear_all()
+	crates.clear_all()
+	waves.reset()
 	player.revive()
 	player.place(spawn, 0.0)
 	weapons.reset()
@@ -130,7 +131,16 @@ func set_playing(on: bool) -> void:
 	player.controls_on = on
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 	if on:
+		waves.begin()
 		resumed.emit()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if playing and event.is_action_pressed("interact"):
+		var rounds := crates.take(player.global_position)
+		if rounds:
+			rifle.state.add_ammo(rounds)
+			Sfx.play("ammo_pickup", -2.0)
 
 
 ## First launch: time each preset in the most demanding view and keep the best safe one.
@@ -140,7 +150,7 @@ func _pick_preset() -> void:
 	player.yaw = 0.0
 	player.pitch = -0.1
 	horde.clear_all()
-	for i in int(Data.zombies.get_value("test", "horde")):
+	for i in int(Data.zombies.get_value("crowd", "most_alive")):
 		horde.spawn_around(8.0 + i, 10.0 + i, 0.0, 0.5)
 	var vsync := DisplayServer.window_get_vsync_mode()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -168,7 +178,7 @@ func _pick_preset() -> void:
 func warm_up(report: Callable) -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
-	shooting_range.build(spawn + Vector3.UP * 1.68)
+	crates.restock(waves.plan, 1, 0)
 	var steps := 24
 	var db := AudioServer.get_bus_volume_db(0)
 	AudioServer.set_bus_volume_db(0, -80.0)
@@ -209,6 +219,7 @@ func _warm_zombies(i: int) -> void:
 	if i < 12:
 		for n in 5:
 			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)))
+	crates._place(crates._crates[0], Vector2(at.x, at.z), 10)
 	if i == 11:
 		weapons.switch(false)
 	if i == 2:

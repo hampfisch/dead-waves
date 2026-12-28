@@ -14,7 +14,8 @@ var path := PackedVector2Array()
 var tint := Vector3.ONE
 var dust := 0.0
 var step := 0.0  ## metres walked since the last dust puff
-var _type := "shambler"
+var type := "shambler"
+var hurry := 1.0  ## set for the last few of a wave
 var _yaw := 0.0
 var _pace := 1.0
 var _walk := 0
@@ -32,11 +33,11 @@ var _body: MeshInstance3D
 var _ap: AnimationPlayer
 
 
-func setup(h: Horde, r: ZombieRig, type: String) -> void:
+func setup(h: Horde, r: ZombieRig, kind: String) -> void:
 	horde = h
 	rig = r
-	_type = type
-	wounds = Wounds.new(Data.zombies, type)
+	type = kind
+	wounds = Wounds.new(Data.zombies, kind)
 	var m := rig.template.duplicate() as Node3D
 	add_child(m)
 	_sk = m.find_child("Skeleton3D", true, false)
@@ -46,7 +47,7 @@ func setup(h: Horde, r: ZombieRig, type: String) -> void:
 
 
 func _v(key: String) -> float:
-	return Data.zombies.get_value(_type, key)
+	return Data.zombies.get_value(type, key)
 
 
 func spawn(at: Vector3, yaw: float) -> void:
@@ -60,6 +61,7 @@ func spawn(at: Vector3, yaw: float) -> void:
 	_body.set_instance_shader_parameter("gone", 0)
 	scale = Vector3.ONE * randf_range(0.94, 1.07)
 	_yaw = yaw
+	hurry = 1.0
 	_tilt = 0.0
 	_up = Vector3.UP
 	_knock = Vector2.ZERO
@@ -79,6 +81,20 @@ func retire() -> void:
 	_ap.stop()
 
 
+func move_to(p: Vector2) -> void:
+	global_position = Vector3(p.x, 0, p.y)
+	path.clear()
+	life += 1
+	_place(p)
+
+
+## Dies on its own, for one that is stuck. No points, no blood.
+func collapse() -> void:
+	wounds.dead = true
+	_play(rig.clip("crawl_death" if wounds.crawling else "death_front"), 1.0, 0.2)
+	state = DYING
+
+
 func alive() -> bool:
 	return state == WALK or state == ATTACK or state == STAGGER
 
@@ -90,6 +106,7 @@ func flat() -> Vector2:
 func _play(clip: String, speed := 1.0, blend := 0.2) -> void:
 	_flush()
 	_clip = clip
+	_ap.speed_scale = 1.0
 	_ap.play(clip, blend, speed)
 	_length = _ap.get_animation(clip).length / speed
 	_t = 0.0
@@ -114,6 +131,10 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 			var goal := to if path.size() <= 1 else path[0] - at
 			var off := _turn_to(goal, delta)
 			var speed := _v("crawl_speed" if wounds.crawling else "walk_speed") * _pace * clampf(cos(off), 0.2, 1.0)
+			var far := _v("far_distance")
+			var rush := hurry * lerpf(1.0, _v("far_pace"), smoothstep(far * 0.8, far * 1.2, gap))
+			speed *= rush
+			_ap.speed_scale = rush
 			if gap < _v("attack_range") and absf(off) < 0.7:
 				speed = 0.0
 				if _can_reach(gap, target):

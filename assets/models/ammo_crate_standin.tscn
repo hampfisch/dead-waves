@@ -1,0 +1,113 @@
+[gd_scene format=3]
+
+
+
+[sub_resource type="StandardMaterial3D" id="olive"]
+albedo_color = Color(0.115, 0.125, 0.06, 1)
+roughness = 0.7
+metallic = 0.2
+
+[sub_resource type="StandardMaterial3D" id="dark"]
+albedo_color = Color(0.035, 0.037, 0.03, 1)
+roughness = 0.6
+metallic = 0.4
+
+[sub_resource type="StandardMaterial3D" id="stripe"]
+albedo_color = Color(0.75, 0.52, 0.06, 1)
+roughness = 0.6
+metallic = 0.0
+
+[sub_resource type="BoxShape3D" id="shape"]
+size = Vector3(0.94, 0.44, 0.5)
+
+[sub_resource type="BoxMesh" id="Body"]
+material = SubResource("olive")
+size = Vector3(0.9, 0.32, 0.46)
+
+[sub_resource type="BoxMesh" id="Lid"]
+material = SubResource("olive")
+size = Vector3(0.94, 0.09, 0.5)
+
+[sub_resource type="BoxMesh" id="Band0"]
+material = SubResource("dark")
+size = Vector3(0.05, 0.43, 0.51)
+
+[sub_resource type="BoxMesh" id="Latch0"]
+material = SubResource("dark")
+size = Vector3(0.07, 0.08, 0.02)
+
+[sub_resource type="BoxMesh" id="Band1"]
+material = SubResource("dark")
+size = Vector3(0.05, 0.43, 0.51)
+
+[sub_resource type="BoxMesh" id="Latch1"]
+material = SubResource("dark")
+size = Vector3(0.07, 0.08, 0.02)
+
+[sub_resource type="BoxMesh" id="StripeA"]
+material = SubResource("stripe")
+size = Vector3(0.905, 0.05, 0.465)
+
+[sub_resource type="BoxMesh" id="Handle0"]
+material = SubResource("dark")
+size = Vector3(0.02, 0.03, 0.18)
+
+[sub_resource type="BoxMesh" id="Handle1"]
+material = SubResource("dark")
+size = Vector3(0.02, 0.03, 0.18)
+
+[node name="AmmoCrate" type="Node3D"]
+
+[node name="Body" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.17, 0)
+mesh = SubResource("Body")
+
+[node name="Lid" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.375, 0)
+mesh = SubResource("Lid")
+
+[node name="Band0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.32, 0.212, 0)
+mesh = SubResource("Band0")
+
+[node name="Latch0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.32, 0.32, 0.262)
+mesh = SubResource("Latch0")
+
+[node name="Band1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, 0.212, 0)
+mesh = SubResource("Band1")
+
+[node name="Latch1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.32, 0.32, 0.262)
+mesh = SubResource("Latch1")
+
+[node name="StripeA" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.2, 0)
+mesh = SubResource("StripeA")
+
+[node name="Handle0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.475, 0.25, 0)
+mesh = SubResource("Handle0")
+
+[node name="Handle1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.475, 0.25, 0)
+mesh = SubResource("Handle1")
+
+[node name="Solid" type="StaticBody3D" parent="."]
+collision_layer = 1
+collision_mask = 0
+
+[node name="Shape" type="CollisionShape3D" parent="Solid"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
+shape = SubResource("shape")
+
+[node name="Label" type="Label3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.424, 0)
+pixel_size = 0.0016
+shaded = false
+alpha_cut = 1
+modulate = Color(0.95, 0.9, 0.78, 1)
+outline_size = 0
+font_size = 96
+text = "+10   E"

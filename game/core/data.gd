@@ -8,7 +8,8 @@ var zombies := _load("zombies")
 var wind := _load("wind")
 var controls := _load("controls")
 var graphics := _load("graphics")
-var shooting_range := _load("range")
+var waves := _load("waves")
+var score := _load("score")
 
 
 func _load(file: String) -> ConfigFile:

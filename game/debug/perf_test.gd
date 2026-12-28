@@ -9,6 +9,7 @@ var game: Game
 var running := false
 var scripted := false
 var wants_death := false
+var _crowd_size := 0
 var _seconds := 0.0
 var _t := 0.0
 var _quit := false
@@ -51,6 +52,19 @@ func run_from_command_line() -> bool:
 		if arg.begins_with("--zombieshots="):
 			_zombie_shots(arg.get_slice("=", 1))
 			return true
+		if arg == "--wavetest":
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+			_wave_test()
+			return true
+		if arg.begins_with("--waveshots="):
+			_wave_shots(arg.get_slice("=", 1))
+			return true
+		if arg == "--reusetest":
+			_reuse_test()
+			return true
+		if arg == "--guntest":
+			_gun_test()
+			return true
 		if arg == "--crowd":
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 			_crowd()
@@ -82,11 +96,11 @@ func start(seconds: float, quit_after: bool) -> void:
 ## A full crowd at every distance, topped up as they fall.
 func _fill() -> void:
 	game.player.health.god = true
-	var n: int = Data.zombies.get_value("test", "horde")
+	var n: int = Data.zombies.get_value("crowd", "most_alive")
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--zombies="):
 			n = int(arg.get_slice("=", 1))
-	game.horde.wanted = n
+	_crowd_size = n
 	for i in n:
 		game.horde.spawn_around(4.0 + 130.0 * i / n, 12.0 + 130.0 * i / n, 0.0, PI if i % 2 else 0.6)
 
@@ -107,6 +121,9 @@ func _process(delta: float) -> void:
 	if game.rifle.state.magazine < 3:
 		game.rifle.reset()
 	game.rifle.pull_trigger()
+	for i in 2:
+		if game.horde.alive_count() < _crowd_size:
+			game.horde.spawn_around(70.0, 130.0)
 	if _t > 1.0:
 		_minute.append(delta * 1000.0)
 		_gpu += gpu
@@ -147,7 +164,6 @@ func finish() -> void:
 	_close_minute()
 	running = false
 	game.rifle.aim_override = false
-	game.horde.wanted = 0
 	game.horde.clear_all()
 	game.player.health.god = false
 	var lines := PackedStringArray(["Speed test, %s preset, %s, %s" % [Settings.preset, RenderingServer.get_video_adapter_name(), get_window().size]])
@@ -179,10 +195,6 @@ func _shots(folder: String) -> void:
 	var r := game.rifle
 	seed(5)
 	var views := [["hill", 0.0, -0.10, false, 0], ["left", 0.9, -0.12, false, 0], ["behind", PI, -0.12, false, 0], ["feet", 0.4, -0.75, false, 0]]
-	var targets := game.shooting_range.get_children()
-	for i in [0, 4, 7]:
-		if i < targets.size():
-			views.append(["target_%d" % targets[i].distance, targets[i], 0.0, true, [1, 2, 4][views.size() - 4]])
 	for v: Array in views:
 		r.zoom_index = v[4]
 		r.aim_override = v[3]
@@ -236,9 +248,12 @@ func playtest(boot: Node) -> void:
 	await _wait(0.5)
 	if dir:
 		await _save(dir, "menu", get_window())
-	var play: Button = boot.get_node("Layer/Menu").get_child(1)
+	var play: Button = boot.get_node("Layer/Menu/Play")
 	await _click(play.get_global_rect().get_center() * get_window().get_screen_transform().get_scale())
 	expect.call(game.playing, "Play button starts the game")
+	expect.call(game.waves.state == WaveLoop.BREAK and game.crates.on_map().size() >= 2, "countdown runs and %d crates are out" % game.crates.on_map().size())
+	if dir:
+		await _save(dir, "countdown", get_window())
 	await _wait(0.4)
 	var yaw := p.yaw
 	var m := InputEventMouseMotion.new()
@@ -301,19 +316,34 @@ func playtest(boot: Node) -> void:
 	expect.call(game.pistol.state.magazine == 12, "pistol fires three quick shots")
 	await _key(KEY_R, 0.05)
 	await _wait(1.8)
-	expect.call(game.pistol.state.magazine == 15, "pistol reloads from endless spares")
+	expect.call(game.pistol.state.magazine == 15, "pistol reloads from endless spares (%d rounds, phase %d at %.2f s, in hand %s)" % [game.pistol.state.magazine, game.pistol.state.phase, game.pistol.state.phase_time, game.weapons.using_pistol])
 	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true)
 	_mouse(MOUSE_BUTTON_WHEEL_DOWN, false)
 	await _wait(1.0)
 	expect.call(not game.weapons.using_pistol and r.stow == 0.0, "wheel swaps back to the rifle")
-	expect.call(game.horde.alive_count() == 3, "zombies are coming (%d)" % game.horde.alive_count())
+	expect.call(game.waves.wave == 1 and game.horde.alive_count() > 0 and game.waves.left() == 6, "wave 1 has started (%d of 6 on the map)" % game.horde.alive_count())
+	var crate: Node3D = game.crates.on_map()[0]
+	var ammo := r.state.reserve
+	p.place(crate.global_position + Vector3(1.2, 0.4, 0.8), 0.0)
+	await _wait(0.4)
+	_look_at(crate.global_position + Vector3.UP * 0.3)
+	await _wait(0.2)
+	if dir:
+		await _save(dir, "crate", get_window())
+	await _key(KEY_E, 0.05)
+	expect.call(r.state.reserve == ammo + 10 and not crate.visible, "E takes the ammo (%d to %d)" % [ammo, r.state.reserve])
+	await _key(KEY_EQUAL, 0.05)
+	expect.call(game.waves.shown() == 2 and game.waves.tested, "debug key skips to wave 2 and stops records")
+	game.waves.tested = false
 	await _key(KEY_ESCAPE, 0.05)
 	expect.call(get_tree().paused and not game.playing, "Escape pauses")
 	await _key(KEY_ESCAPE, 0.05)
 	expect.call(game.playing, "Escape resumes")
 	# stand still and let them win
 	wants_death = true
-	game.horde.wanted = 0
+	game.waves.clock = 99.0
+	game.waves.score.kill("shambler", true, 300.0)
+	p.place(game.spawn, 0.0)
 	game.horde.clear_all()
 	for i in 6:
 		game.horde.spawn_around(4.0, 6.0, p.yaw, 1.0)
@@ -331,15 +361,17 @@ func playtest(boot: Node) -> void:
 	if dir:
 		await _save(dir, "death", get_window())
 	var menu: Control = boot.get_node("Layer/Menu")
-	expect.call(menu.visible and (menu.get_child(0) as Label).text == "You died" and not menu.get_child(1).visible, "death screen appears")
+	expect.call(menu.visible and (menu.get_child(0) as Label).text == "You died" and not menu.get_node("Play").visible and (menu.get_node("Quit") as Control).get_global_rect().end.y < 800.0, "death screen appears and fits")
+	var saved := Score.new(Data.score, "user://test_best.cfg")
+	expect.call("250" in (menu.get_node("Results") as Label).text and saved.best_points >= 250, "results shown and best score saved (%d)" % saved.best_points)
 	await _key(KEY_ESCAPE, 0.05)
 	expect.call(not game.playing, "Escape does not skip death")
 	var from := Time.get_ticks_usec()
 	game.restart()
 	var took := (Time.get_ticks_usec() - from) / 1000.0
 	expect.call(took < 8.0, "restart takes %.1f ms, no reload" % took)
-	await _click((menu.get_child(2) as Control).get_global_rect().get_center() * get_window().get_screen_transform().get_scale())
-	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 10 and r.state.reserve == 30, "Restart button starts fresh")
+	await _click((menu.get_node("Restart") as Control).get_global_rect().get_center() * get_window().get_screen_transform().get_scale())
+	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 10 and r.state.reserve == 30 and game.waves.score.points == 0 and game.waves.shown() == 1, "Restart button starts fresh")
 	print("PLAYTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
 	Sfx.quit_game(bad[0])
 
@@ -392,26 +424,40 @@ func _self_test() -> void:
 	b.hit.connect(func(i: Dictionary) -> void: hits.append(i))
 	game.wind.frozen = true
 	var eye := game.player.camera.global_position
-	for w: Vector3 in [Vector3.ZERO, Vector3(6, 0, 0), Vector3(-5, 0, 3)]:
-		game.wind.velocity = w
-		game.wind.speed = w.length()
-		for t: RangeTarget in game.shooting_range.get_children():
-			var goal: Vector3 = t.get_node("Plate/Head").global_position
+	game.player.health.god = true
+	for d in range(100, 451, 50):
+		var z: Zombie = null
+		for i in 400:  # a spot at this distance the hill does not hide
+			game.horde.clear_all()
+			var a := randf_range(-1.2, 1.2)
+			var p := Vector2(eye.x - sin(a) * d, eye.z - cos(a) * d)
+			if maxf(absf(p.x), absf(p.y)) < 440.0 and not game.horde.hidden(p):
+				z = game.horde.spawn(Vector3(p.x, 0, p.y))
+				break
+		if not z:
+			bad += 1
+			print("FAIL  no open spot at %d m" % d)
+			continue
+		await _frames(2)
+		game.horde.frozen = true
+		for w: Vector3 in [Vector3.ZERO, Vector3(6, 0, 0), Vector3(-5, 0, 3)]:
+			game.wind.velocity = w
+			game.wind.speed = w.length()
+			var goal := z.part_position(Wounds.HEAD)
 			var look := Basis.looking_at(goal - eye)
 			# hold off by the calculated drop and drift, as a player would with the reticle
 			for i in 4:
-				var d := eye.distance_to(goal)
-				var miss := _miss(b.ballistics, eye, look, goal, w)
-				look = Basis.looking_at((-look.z * d - miss).normalized())
+				look = Basis.looking_at((-look.z * eye.distance_to(goal) - _miss(b.ballistics, eye, look, goal, w)).normalized())
 			hits.clear()
-			b.fire(eye, look, 100.0)
+			b.fire(eye, look, 0.0)
 			for f in 70:
 				await get_tree().physics_frame
 				if hits:
 					break
-			var ok: bool = hits.size() == 1 and hits[0].collider.name == "Head"
+			var ok: bool = hits.size() == 1 and hits[0].get("part", -1) == Wounds.HEAD
 			bad += 0 if ok else 1
-			print("%s  head at %d m, wind %s, flight %.2f s" % ["ok  " if ok else "FAIL", t.distance, w, hits[0].time if hits else -1.0])
+			print("%s  head at %d m, wind %s, flight %.2f s" % ["ok  " if ok else "FAIL", d, w, hits[0].time if hits else -1.0])
+		game.horde.frozen = false
 	game.wind.frozen = false
 	game.horde.clear_all()
 	Engine.time_scale = 6.0
@@ -523,6 +569,26 @@ func _zombie_test() -> void:
 	game.wind.frozen = true
 	var eye := game.player.camera.global_position
 	var names := ZombieRig.PART_NAMES
+	var tried := PackedInt32Array()
+	var covered := PackedInt32Array()
+	tried.resize(Wounds.PARTS)
+	covered.resize(Wounds.PARTS)
+	# how often each part is behind another, over many poses and both distances
+	for i in 150:
+		h.clear_all()
+		var a := randf_range(-0.6, 0.6)
+		var z := h.spawn(Vector3(-sin(a), 0, -cos(a)) * (60.0 if i % 2 else 200.0))
+		await get_tree().process_frame
+		for part in Wounds.PARTS:
+			var first := z.sweep(eye, eye + (z.part_position(part) - eye) * 1.05)
+			tried[part] += 1
+			covered[part] += 0 if first and first[1] == part else 1
+	var shares := PackedStringArray()
+	for part in Wounds.PARTS:
+		shares.append("%s %d%%" % [names[part], roundi(100.0 * covered[part] / tried[part])])
+		bad[0] += 1 if covered[part] * 4 > tried[part] else 0
+	bad[0] += covered[Wounds.HEAD]
+	print("behind another part: ", ", ".join(shares))
 	for d: float in [60.0, 300.0, 300.0, 300.0, 300.0]:
 		var hits := PackedStringArray()
 		for part in Wounds.PARTS:
@@ -538,8 +604,14 @@ func _zombie_test() -> void:
 				z = h.spawn(p)
 				await get_tree().process_frame
 				var q := PhysicsRayQueryParameters3D.create(eye, z.part_position(part), 1)
-				if not game.get_world_3d().direct_space_state.intersect_ray(q):
+				if game.get_world_3d().direct_space_state.intersect_ray(q):
+					continue
+				# an arm can swing behind the chest: a shot there rightly hits the chest, so wait for a clear one
+				var first := z.sweep(eye, eye + (z.part_position(part) - eye) * 1.05)
+				tried[part] += 1
+				if first and first[1] == part:
 					break
+				covered[part] += 1
 			h.frozen = true
 			await get_tree().process_frame
 			var goal := z.part_position(part)
@@ -552,7 +624,7 @@ func _zombie_test() -> void:
 				if z.wounds.health < 140.0:
 					break
 			var ok := z.wounds.health < 140.0 and (part == Wounds.TORSO or not z.wounds.has(part))
-			hits.append(names[part] + ("" if ok else " MISSED"))
+			hits.append(names[part] + ("" if ok else " MISSED (health %d, gone %d)" % [z.wounds.health, z.wounds.gone]))
 			bad[0] += 0 if ok else 1
 		print("ok    " if not "MISSED" in " ".join(hits) else "FAIL  ", "at %d m: %s" % [d, ", ".join(hits)])
 	h.clear_all()
@@ -739,3 +811,225 @@ func _time() -> float:
 	var n := Engine.get_frames_drawn()
 	await _wait(1.2)
 	return (Time.get_ticks_usec() - from) / 1000.0 / (Engine.get_frames_drawn() - n)
+
+
+## A bot plays whole waves at ten times speed: shoots whatever comes within 70 m, never leaves the hill.
+func _wave_test() -> void:
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	var w := game.waves
+	var h := game.horde
+	game.restart()
+	game.player.health.god = true
+	game.player.pitch = -0.1  # looking up the highway, the hardest view to hide from
+	var born := {}
+	var popped := [0, 0]
+	Engine.time_scale = 10.0
+	var last_spots := PackedVector3Array()
+	for n: int in [1, 2, 3, 6, 11, 16]:
+		if n == 1:
+			w.begin()
+		elif n != w.shown():
+			last_spots.clear()
+			for c in game.crates.on_map():
+				last_spots.append(c.position)
+			w.skip_to(n)
+		var spots := PackedVector3Array()
+		for c in game.crates.on_map():
+			spots.append(c.position)
+		var moved := true
+		for a in spots:
+			for b in last_spots:
+				moved = moved and a.distance_to(b) > 8.0
+		last_spots = spots
+		while w.state == WaveLoop.BREAK:
+			await get_tree().process_frame
+		var killed := 0
+		var t := 0.0
+		var clock := 0.0
+		var bearings := {}
+		var most := 0
+		var nearest_start := 1e9
+		born.clear()
+		while w.state == WaveLoop.FIGHT and t < 600.0:
+			await get_tree().process_frame
+			var d := get_process_delta_time()
+			t += d
+			clock -= d
+			most = maxi(most, h.alive_count())
+			for z in h.living():
+				if born.get(z, -1) != z.life:
+					born[z] = z.life
+					var to := z.flat() - h.target_flat()
+					bearings[int(fposmod(rad_to_deg(atan2(to.x, -to.y)) + 22.5, 360.0) / 45.0)] = true
+					nearest_start = minf(nearest_start, to.length())
+					popped[1] += 1
+					popped[0] += 0 if h.unseen(z.flat()) else 1
+				if clock <= 0.0 and z.flat().distance_to(h.target_flat()) < 70.0:
+					clock = 0.35
+					h.hit({"collider": z, "part": Wounds.HEAD, "damage": 100.0, "position": z.part_position(Wounds.HEAD), "velocity": Vector3.FORWARD, "distance": 60.0})
+					killed += 1
+		expect.call(w.state == WaveLoop.BREAK and killed == w.plan.size(n) and moved,
+			"wave %d: %d of %d killed in %.0f s, most at once %d, from %d directions, nearest start %.0f m, %d crates%s" % [
+			n, killed, w.plan.size(n), t, most, bearings.size(), nearest_start, spots.size(), "" if moved else ", CRATES DID NOT MOVE"])
+		expect.call(is_equal_approx(ceilf(w.clock), 15.0), "15 second countdown follows")
+	expect.call(popped[1] >= 177 and popped[0] * 50 <= popped[1], "%d of %d zombies appeared in plain view" % popped)
+	# a whole wave that cannot take a step must still end without a shot: half hidden, half in plain view
+	w.skip_to(1)
+	while w.state == WaveLoop.BREAK or w._queue:
+		await get_tree().process_frame
+	var points := w.score.points
+	var stuck := h.living()
+	var lives := []
+	var in_view := 0
+	for i in stuck.size():
+		stuck[i]._pace = 0.0
+		if i % 2 == 0:
+			for attempt in 300:
+				var a := randf_range(-0.3, 0.3)
+				var q := h.target_flat() + Vector2(sin(a), -cos(a)) * randf_range(60.0, 200.0)
+				if not h.paths.blocked(q.x, q.y) and not h.unseen(q):
+					stuck[i].move_to(q)
+					break
+		in_view += 0 if h.unseen(stuck[i].flat()) else 1
+		lives.append(stuck[i].life)
+	await _wait(20.0)
+	var respawned := 0
+	for i in stuck.size():
+		respawned += 1 if stuck[i].life != lives[i] else 0
+	var waited := 20.0
+	while w.state == WaveLoop.FIGHT and waited < 120.0:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	expect.call(w.state == WaveLoop.BREAK and w.score.points == points and respawned > 0 and in_view > 0,
+		"6 stuck zombies: %d in plain view, %d respawned nearer, wave over by itself after %.0f s, no points" % [in_view, respawned, waited])
+	Engine.time_scale = 1.0
+	expect.call(await _reuse_check(), "a zombie that reuses a sunken body stays alive")
+	# sending a group must not cause a hitch, in the hardest direction to hide in
+	var worst := 0.0
+	var total := 0.0
+	for i in 60:
+		if i % 10 == 0:
+			h.clear_all()
+			await _frames(3)
+		var from := Time.get_ticks_usec()
+		h.send_group("shambler", 6, deg_to_rad(w.plan.direction(1, w._rng)), deg_to_rad(30.0))
+		var ms := (Time.get_ticks_usec() - from) / 1000.0
+		worst = maxf(worst, ms)
+		total += ms
+		await get_tree().process_frame
+	expect.call(worst < 4.0, "sending in 6 zombies takes %.2f ms, at worst %.2f ms" % [total / 60.0, worst])
+	print("WAVETEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
+	Sfx.quit_game(bad[0])
+
+
+func _wave_shots(folder: String) -> void:
+	DirAccess.make_dir_recursive_absolute(folder)
+	seed(3)
+	var p := game.player
+	var w := game.waves
+	game.restart()
+	p.health.god = true
+	w.skip_to(11)
+	w.clock = 0.1
+	Engine.time_scale = 8.0
+	await _wait(62.0)
+	Engine.time_scale = 1.0
+	p.yaw = -0.15
+	p.pitch = -0.12
+	await _frames(40)
+	for z in game.horde.living():
+		var to := z.flat() - game.horde.target_flat()
+		print("zombie at %.0f m, bearing %.0f, %s" % [to.length(), fposmod(rad_to_deg(atan2(to.x, -to.y)), 360.0), "hidden" if game.horde.hidden(z.flat()) else "in the open"])
+	await _save(folder, "wave11")
+	var eye := p.camera.global_position
+	var best: Node3D = null
+	for c in game.crates.on_map():
+		if not game.horde.hidden(Vector2(c.position.x, c.position.z)) and (not best or eye.distance_to(c.position) < eye.distance_to(best.position)):
+			best = c
+	if best:
+		print("nearest crate in view %.0f m" % eye.distance_to(best.position))
+		_look_at(best.position)
+		await _frames(30)
+		await _save(folder, "crate_eye")
+		game.rifle.zoom_index = 0
+		game.rifle.aim_override = true
+		for f in 60:
+			_look_at(best.position)
+			await get_tree().process_frame
+		await _save(folder, "crate_scope")
+		game.rifle.aim_override = false
+	game.horde.clear_all()
+	w._queue.clear()
+	w.score.points = 6350
+	await _frames(60)
+	p.yaw = -0.15
+	p.pitch = -0.12
+	await _frames(5)
+	await _save(folder, "break", get_window())
+	Sfx.quit_game()
+
+
+## Fires and reloads both guns over and over through real key presses while a wave is running.
+func _gun_test() -> void:
+	var bad := 0
+	game.restart()
+	game.player.health.god = true
+	game.player.controls_on = true
+	game.waves.skip_to(8)
+	Engine.time_scale = 4.0
+	game.weapons.switch(true)
+	await _wait(1.0)
+	for i in 60:
+		for n in 3:
+			_mouse(MOUSE_BUTTON_LEFT, true)
+			_mouse(MOUSE_BUTTON_LEFT, false)
+			await _wait(0.22)
+		var fired := game.pistol.state.magazine
+		_hold(KEY_R, true)
+		await _wait(0.05)
+		var began := game.pistol.state.phase
+		_hold(KEY_R, false)
+		await _wait(1.85)
+		var s := game.pistol.state
+		if fired != 12 or s.magazine != 15:
+			bad += 1
+			print("FAIL  round %d: %d after firing, phase %d after R, then %d, phase %d at %.2f, pistol in hand %s, stow %.2f" % [i, fired, began, s.magazine, s.phase, s.phase_time, game.weapons.using_pistol, game.pistol.stow])
+			await _wait(2.0)
+			s.magazine = 15
+	Engine.time_scale = 1.0
+	print("GUNTEST ", "PASSED" if bad == 0 else "FAILED %d of 60" % bad)
+	Sfx.quit_game(bad)
+
+
+## A body handed to a new zombie the moment it has sunk must not be cleaned up as a corpse again.
+func _reuse_check() -> bool:
+	var h := game.horde
+	h.clear_all()
+	h.frozen = false
+	game.player.health.god = true
+	var z := h.spawn_around(60.0, 90.0)
+	h.hit({"collider": z, "part": Wounds.HEAD, "damage": 100.0, "position": z.part_position(Wounds.HEAD), "velocity": Vector3.FORWARD})
+	for i in 2000:
+		if z.state == Zombie.CORPSE:
+			z.sink()
+			z._t = 2.9
+		if z.state == Zombie.OFF:
+			break
+		await get_tree().process_frame
+	var again := h.spawn_around(60.0, 90.0)
+	again._t = 1000.0  # as after walking for a long time
+	await _frames(5)
+	var ok := z == again and again.alive() and h.alive_count() == 1
+	print("reused %s, state %d, alive %d" % [z == again, again.state, h.alive_count()])
+	h.clear_all()
+	return ok
+
+
+func _reuse_test() -> void:
+	game.restart()
+	var ok := await _reuse_check()
+	print("REUSETEST ", "PASSED" if ok else "FAILED")
+	Sfx.quit_game(0 if ok else 1)

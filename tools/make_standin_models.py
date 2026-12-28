@@ -39,21 +39,6 @@ for i in range(4): r.cap(f"LFinger{i}",.0095,.062,(.030,-.004,-.385-.021*i),"glo
 r.cap("RightForearm",.041,.38,(.105,-.19,.20),"sleeve",".",[.86,-.36,-.35, .13,.83,-.54, .49,.42,.76]); r.cap("RightHand",.034,.11,(.020,-.062,.052),"glove",".",R('x',-18))
 for i in range(4): r.cap(f"RFinger{i}",.009,.052,(-.012,-.040-.019*i,.022+.006*i),"glove",".",R('y',90))
 r.write("assets/models/rifle_standin.tscn","RifleStandin")
-# ---- target
-t=S(); t.ext=['[ext_resource type="Script" path="res://game/world/target.gd" id="s"]','[ext_resource type="Texture2D" path="res://assets/textures/steel_albedo_height.png" id="a"]','[ext_resource type="Texture2D" path="res://assets/textures/steel_normal_rough_ao.png" id="n"]']
-tex='albedo_texture = ExtResource("a")\nuv1_triplanar = true\nuv1_scale = Vector3(1.4, 1.4, 1.4)\n'
-t.mat("plate","1, 1, 1",.6,.0,tex); t.mat("headp","1, 0.42, 0.22",.55,.0,tex); t.mat("post","0.22, 0.17, 0.13",.8,.4)
-t.sub.append('[sub_resource type="BoxShape3D" id="bshape"]\nsize = Vector3(0.46, 0.95, 0.05)\n\n[sub_resource type="BoxShape3D" id="hshape"]\nsize = Vector3(0.2, 0.26, 0.05)\n')
-t.node("Plate",(0,.15,0))
-t.box("Torso",(.46,.95,.02),(0,.875,0),"plate","Plate"); t.box("Skull",(.20,.26,.02),(0,1.50,0),"headp","Plate"); t.box("Neck",(.09,.05,.018),(0,1.36,0),"plate","Plate")
-t.box("LegL",(.05,.5,.03),(-.13,.2,0),"post","Plate"); t.box("LegR",(.05,.5,.03),(.13,.2,0),"post","Plate")
-t.box("Foot",(.6,.10,.5),(0,.05,0),"post",".")
-for n,sh,y in (("Body","bshape",.875),("Head","hshape",1.5)):
-    t.node(n,(0,y,0),"Plate","AnimatableBody3D","collision_layer = 2\ncollision_mask = 0\nsync_to_physics = false\n")
-    t.node("Shape",None,f"Plate/{n}","CollisionShape3D",f'shape = SubResource("{sh}")\n')
-t.node("Sign",(1.0,.55,0),".","Label3D",'pixel_size = 0.004\nshaded = true\ndouble_sided = true\nalpha_cut = 1\nmodulate = Color(0.95, 0.93, 0.88, 1)\noutline_modulate = Color(0.08, 0.07, 0.06, 1)\ntext = "100"\nfont_size = 96\noutline_size = 30\n',R('y',180))
-s=open; t.write("world/target.tscn","Target","Node3D",'script = ExtResource("s")')
-txt=open("world/target.tscn").read().replace("cast_shadow = 0\n",""); open("world/target.tscn","w").write(txt)
 # ---- pistol stand-in (forward is -Z, sight line 0.0625 above origin)
 p=S(); p.mat("black","0.035, 0.036, 0.038",.5,.35); p.mat("steel","0.10, 0.10, 0.105",.38,.85); p.mat("glove","0.10, 0.085, 0.065",.95); p.mat("sleeve","0.30, 0.26, 0.19",.95); p.mat("dot","0.75, 0.75, 0.7",.6)
 p.box("Frame",(.024,.024,.150),(0,.018,-.045),"black"); p.box("Grip",(.027,.105,.046),(0,-.038,.034),"black",rot=R('x',-14)); p.box("GuardFront",(.010,.030,.005),(0,-.008,-.052),"black"); p.box("GuardBase",(.010,.004,.056),(0,-.022,-.024),"black"); p.box("Trigger",(.006,.020,.005),(0,-.004,-.018),"steel")
@@ -66,3 +51,14 @@ for i in range(3): p.cap(f"RFinger{i}",.0088,.050,(-.006,-.022-.020*i,.008+.005*
 p.cap("LeftHand",.021,.085,(-.014,-.046,.030),"glove",".",R('x',-14)); p.cap("LeftForearm",.034,.42,(-.120,-.235,.115),"sleeve",".",[.88,.46,.08, -.45,.83,-.33, -.22,.25,.94])
 for i in range(3): p.cap(f"LFinger{i}",.0088,.052,(.006,-.026-.020*i,.002+.005*i),"glove",".",R('y',90))
 p.write("assets/models/pistol_standin.tscn","PistolStandin")
+# ---- ammo crate stand-in
+c=S(); c.mat("olive","0.115, 0.125, 0.06",.7,.2); c.mat("dark","0.035, 0.037, 0.03",.6,.4); c.mat("stripe","0.75, 0.52, 0.06",.6)
+c.sub.append('[sub_resource type="BoxShape3D" id="shape"]\nsize = Vector3(0.94, 0.44, 0.5)\n')
+c.box("Body",(.90,.32,.46),(0,.17,0),"olive"); c.box("Lid",(.94,.09,.50),(0,.375,0),"olive")
+for i,x in enumerate((-.32,.32)): c.box(f"Band{i}",(.05,.43,.51),(x,.212,0),"dark"); c.box(f"Latch{i}",(.07,.08,.02),(x,.32,.262),"dark")
+c.box("StripeA",(.905,.05,.465),(0,.20,0),"stripe")
+for i,x in enumerate((-.475,.475)): c.box(f"Handle{i}",(.02,.03,.18),(x,.25,0),"dark")
+c.node("Solid",None,".","StaticBody3D","collision_layer = 1\ncollision_mask = 0\n"); c.node("Shape",(0,.22,0),"Solid","CollisionShape3D",'shape = SubResource("shape")\n')
+c.node("Label",(0,.424,0),".","Label3D",'pixel_size = 0.0016\nshaded = false\nalpha_cut = 1\nmodulate = Color(0.95, 0.9, 0.78, 1)\noutline_size = 0\nfont_size = 96\ntext = "+10   E"\n',R('x',-90))
+c.write("assets/models/ammo_crate_standin.tscn","AmmoCrate")
+txt=open("assets/models/ammo_crate_standin.tscn").read().replace("cast_shadow = 0\n",""); open("assets/models/ammo_crate_standin.tscn","w").write(txt)

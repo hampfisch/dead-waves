@@ -3,12 +3,11 @@ extends Node3D
 ## Owns every zombie: spawning from the pool, steering, spacing, hits, dust and groans.
 
 signal struck_player(damage: float, from: Vector3)
+signal killed(zombie: Zombie, head: bool, distance: float)
 
 var gore: Gore
 var paths: Paths
 var rig: ZombieRig
-var wanted := 0  ## milestone 2 test: keep this many alive
-var kills := 0
 var cost_ms := 0.0  ## time spent in the last frame, for the speed tests
 var frozen := false
 var _all: Array[Zombie] = []
@@ -21,7 +20,7 @@ var _asked_life: PackedInt32Array = []
 var _ways: Array[PackedVector2Array] = []
 var _tick := 0
 var _groan := 0.0
-var _refill := 0.0
+var _ray := PhysicsRayQueryParameters3D.new()
 var _dust: GPUParticles3D
 var _game: Game
 var _far: float
@@ -70,10 +69,80 @@ func spawn(at: Vector3) -> Zombie:
 		z = _dead.pop_front()
 	if not z:
 		return null
+	_dead.erase(z)  # a body that sank this very frame is still listed, and would be cleaned up while walking
 	var to := _game.player.global_position - at
 	z.spawn(at, atan2(to.x, to.z))
 	_live.append(z)
 	return z
+
+
+func living() -> Array[Zombie]:
+	return _live.filter(func(z: Zombie) -> bool: return z.alive())
+
+
+func target_flat() -> Vector2:
+	return Vector2(_game.player.global_position.x, _game.player.global_position.z)
+
+
+## Sends `n` zombies in together from cover on one side. `side` is a compass angle in radians.
+func send_group(type: String, n: int, side: float, width: float) -> void:
+	var reach: Array = Data.zombies.get_value(type, "spawn_distance")
+	var at := find_cover(side, width, reach[0], reach[1])
+	for i in n:
+		var p := at
+		for attempt in 12:
+			var q := at + Vector2.from_angle(randf() * TAU) * randf_range(1.0, 7.0)
+			if not paths.blocked(q.x, q.y) and (unseen(q) or attempt > 9):
+				p = q
+				break
+		spawn(Vector3(p.x, 0, p.y))
+
+
+## A place the player cannot see: behind ground or rock first, then outside the view, then far off.
+func find_cover(side: float, width: float, near: float, far: float) -> Vector2:
+	var c := target_flat()
+	var outside := Vector2.INF
+	var farthest := Vector2.INF
+	for i in 90:
+		if i == 60:  # nothing on that side, for example at the edge of the map
+			width = TAU
+		var a := side + randf_range(-0.5, 0.5) * width
+		var p := c + Vector2(sin(a), -cos(a)) * randf_range(near, far)
+		if paths.blocked(p.x, p.y) or maxf(absf(p.x), absf(p.y)) > 405.0:
+			continue
+		if hidden(p):
+			return p
+		if outside == Vector2.INF and unseen(p):
+			outside = p
+		if farthest == Vector2.INF or p.distance_squared_to(c) > farthest.distance_squared_to(c):
+			farthest = p
+	if outside != Vector2.INF:
+		return outside
+	return farthest if farthest != Vector2.INF else c + Vector2(0, -near)
+
+
+## True when ground or rock blocks the view of a standing zombie here.
+func hidden(p: Vector2) -> bool:
+	_ray.from = _game.player.camera.global_position
+	_ray.collision_mask = 1
+	_ray.to = Vector3(p.x, Ground.height(p.x, p.y) + 1.95, p.y)
+	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+
+
+func unseen(p: Vector2) -> bool:
+	return hidden(p) or not _game.player.camera.is_position_in_frustum(Vector3(p.x, Ground.height(p.x, p.y) + 1.0, p.y))
+
+
+## Puts a stuck zombie into cover nearer the player, but only while nobody is looking at it.
+func move_closer(z: Zombie) -> bool:
+	if not unseen(z.flat()):
+		return false
+	var to := z.flat() - target_flat()
+	var p := find_cover(atan2(to.x, -to.y), 2.5, 35.0, 90.0)
+	if not unseen(p):
+		return false
+	z.move_to(p)
+	return true
 
 
 ## Somewhere open, `near` to `far` metres away. `spread` is half the arc in radians around `yaw`.
@@ -92,7 +161,6 @@ func clear_all() -> void:
 		z.retire()
 	_live.clear()
 	_dead.clear()
-	kills = 0
 
 
 func _process(delta: float) -> void:
@@ -100,12 +168,6 @@ func _process(delta: float) -> void:
 		return
 	var began := Time.get_ticks_usec()
 	_tick += 1
-	if wanted > 0:
-		_refill -= delta
-		if _refill <= 0.0 and alive_count() < wanted:
-			_refill = 0.6 if wanted < 20 else 0.05
-			var d: Array = Data.zombies.get_value("test", "distances")
-			spawn_around(d[0], d[1], 0.0, 0.7 if wanted < 20 else PI)
 	_find_ways()
 	if _tick % 3 == 0:
 		_spread_out()
@@ -250,7 +312,7 @@ func hit(info: Dictionary) -> Dictionary:
 	var r := z.take_hit(info.part, info.damage, info.position, info.velocity.normalized())
 	Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
 	if r.killed:
-		kills += 1
+		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
 		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)
 		if r.lost != Wounds.HEAD:
 			Sfx.play_at("zombie_death", info.position, 4.0, 0.1)
