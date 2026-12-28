@@ -12,7 +12,7 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - In-game tests (need a screen): `tools/run.sh 60 --windowed --resolution 1280x800 -- --window --playtest`
   (real menu and input path, death, restart), `--selftest` (headshots at 100-450 m in three winds, map border),
   `--zombietest` (every body part, paths around rocks, pooling), `--wavetest` (a bot plays waves 1, 2, 3, 6, 11, 16 at
-  10x speed, 75 s), `--guntest` (60 pistol reloads mid-wave), `--trialtest=/folder` (every box gun: size, rate, reload, sound level, pictures),
+  10x speed, 75 s), `--guntest` (60 Uzi reloads mid-wave), `--trialtest=/folder` (every box gun: size, rate, reload, sound level, pictures),
   `--boxtest=/folder` (money and the gun box through real keys), `--trialspeed`. `tools/balance.sh`: pretend players of three skill levels, no window; `--shops` lets them buy. One window at a time: two starve each other.
 - Speed at MacBook Air resolution: same, with `--preset=low|medium|high --bench=20`; `--ablate` prices each feature,
   `--crowd` is the worst case with 60 zombies on screen, `--zombies=N` sets the crowd for `--bench`
@@ -53,11 +53,14 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Test runs keep records in `user://test_best.cfg`, never `best.cfg`.
 - List every outside asset in `CREDITS.md`.
 
-- Money: `Wallet` (pure rules) and `data/economy.cfg`, built on the user's $5 a hit and $50 a kill. `GunBox` sells a random gun
-  (E) and its ammo (F). Slots: 1 own rifle, 2 pistol, 3 gun from the box. Money and box guns last one run.
-- Box guns: numbers in `data/box_guns.cfg` over `rifle.cfg`; `BoxGuns.build` fits the models. The one `Rifle` node holds our rifle
-  and the box gun in turn (`hold`), so use `rifle.own_state()` for the player's own rifle ammo.
-- Gloved hands come from the gun session's code: `node tools/export_gun_hands.mjs FOLDER`.
+- Money: `Wallet` (pure rules) and `data/economy.cfg`, built on the user's $5 a hit, $50 a kill and $100 a headshot (all in). `GunBox` sells a random gun
+  (E) and ammo for the gun in hand (F). At most three guns, keys 1-3; a fourth trades out the one in hand (user rule). One run only.
+- Box guns: numbers in `data/box_guns.cfg` over `rifle.cfg`; `BoxGuns.build` fits the models. The one `Rifle` node holds each carried gun
+  in turn (`hold`); `Weapons.guns` is the list. Start gun: `economy.cfg` `[start] gun` (M40, Claude's choice). Crates feed the gun in hand.
+- The first rifle and the pistol are out of the game for now (user, 27 Dec 2026); their files stay. `BoxGuns.HANDS` turns hands back on.
+- The BAR's own sights are cut from our copy by `tools/clear_bar_sight.py`; `BoxGuns._open_sight` fits a ring and post.
+- Keys G (gun), M (money), 0 (ammo) work only in test runs or with `-- --cheats`: the user pressed them by accident and thought the box was free.
+- The gloved hands (now off) come from the gun session's code: `node tools/export_gun_hands.mjs FOLDER`.
 - The Uzi and Barrett sounds must stay credited in the menu (CC BY-SA, CC BY).
 
 ## Traps already hit
@@ -81,8 +84,8 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Dust trails behind distant moving zombies, so they can be spotted at 450 m (approved 27 Dec 2026).
 
 ## Status
-Milestones 1 to 6 built (27 Dec 2026), on a stand-in own rifle, pistol, zombie and wrecks; five box guns are in. The user approved the range (M1);
-milestones 2 to 6 await their playtest. 20-minute run on this Mac: 112-126 fps, no slowdown. Next: own rifle look, real models, 20-minute test on a real Air.
+Milestones 1 to 6 built (27 Dec 2026), on a stand-in zombie and wrecks; five guns are in. The user approved the range (M1);
+milestones 2 to 6 await their playtest. 20-minute run on this Mac: 112-126 fps, no slowdown. Next: hands, real zombie models, 20-minute test on a real Air.
 The name "Dead Meridian" and the icon (`tools/make_icon.py`) are proposals; the user has not confirmed them.
-Balance bot with shopping: beginner dies around wave 6-7, decent shot 11-13.
+Balance bot with shopping: beginner dies around wave 4-6, decent shot 6-11, expert 14-15 (no pistol).
 Poly Haven has a CC0 scanned `bolt_action_rifle_7_62` and `service_pistol` that could replace the stand-in guns.

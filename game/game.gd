@@ -18,7 +18,6 @@ var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 @onready var player: Player = $Player
 @onready var weapons: Weapons = $Player/Camera/Weapons
 @onready var rifle: Rifle = $Player/Camera/Weapons/Rifle
-@onready var pistol: Pistol = $Player/Camera/Weapons/Pistol
 @onready var bullets: Bullets = $Bullets
 @onready var effects: Effects = $Effects
 @onready var gore: Gore = $Gore
@@ -36,6 +35,12 @@ static func is_test() -> bool:
 	return "--window" in OS.get_cmdline_user_args()
 
 
+## Keys that hand out guns, money and ammo work only in test runs or when started with --cheats:
+## in a normal game they are too easy to press by accident.
+static func cheats() -> bool:
+	return is_test() or "--cheats" in OS.get_cmdline_user_args()
+
+
 func _ready() -> void:
 	var az := deg_to_rad(SUN_AZIMUTH)
 	var el := deg_to_rad(SUN_ELEVATION)
@@ -48,7 +53,6 @@ func _ready() -> void:
 	bullets.hit.connect(_on_hit)
 	rifle.fired.connect(func() -> void: effects.muzzle_blast(rifle.muzzle.global_transform if not rifle.scoped
 			else player.camera.global_transform.translated_local(Vector3(0, -0.12, -1.6)), rifle.flash))
-	pistol.fired.connect(func() -> void: effects.muzzle_blast(pistol.muzzle.global_transform, 0.35))
 	rifle.scope_changed.connect(_on_scope_changed)
 	effects.setup(wind)
 	horde.setup(self)
@@ -189,10 +193,10 @@ func set_playing(on: bool) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if playing and event.is_action_pressed("buy_ammo"):
 		box.buy_ammo()
-	elif playing and event.is_action_pressed("interact") and not box.use():
+	elif playing and event.is_action_pressed("interact") and not box.use() and weapons.ready_():
 		var rounds := crates.take(player.global_position)
 		if rounds:
-			rifle.own_state().add_ammo(rounds)
+			rifle.state.add_ammo(rounds)
 			Sfx.play("ammo_pickup", -2.0)
 
 
@@ -273,10 +277,6 @@ func _warm_zombies(i: int) -> void:
 		for n in 5:
 			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)), horde.types[n % horde.types.size()])
 	crates._place(crates._crates[0], Vector2(at.x, at.z), 10)
-	if i == 11:
-		weapons.switch(Weapons.OWN)
-	if i == 2:
-		weapons.switch(Weapons.SIDEARM)
 	if i >= 12 and i < 12 + BoxGuns.ids().size():  # each gun from the box, in hand and lying on it
 		rifle.hold(BoxGuns.ids()[i - 12])
 		rifle._aim = 0.0
@@ -284,9 +284,8 @@ func _warm_zombies(i: int) -> void:
 		box._show(BoxGuns.ids()[i - 12])
 		box.global_position = at
 	elif i == 12 + BoxGuns.ids().size():
-		rifle.hold("")
+		rifle.hold(weapons.held)
 		box.position = box.home
-	pistol.pull_trigger()
 	for part in Wounds.PARTS:
 		var z: Zombie = horde._live.pick_random() if horde._live else null
 		if z and z.alive():

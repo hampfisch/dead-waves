@@ -4,8 +4,6 @@
 [ext_resource type="Script" path="res://game/weapons/rifle.gd" id="2"]
 [ext_resource type="PackedScene" path="res://assets/models/rifle_standin.tscn" id="3"]
 [ext_resource type="Script" path="res://game/weapons/weapons.gd" id="4"]
-[ext_resource type="Script" path="res://game/weapons/pistol.gd" id="5"]
-[ext_resource type="PackedScene" path="res://assets/models/pistol_standin.tscn" id="6"]
 
 [sub_resource type="CapsuleShape3D" id="cap"]
 radius = 0.32
@@ -34,7 +32,3 @@ script = ExtResource("2")
 
 [node name="Model" parent="Camera/Weapons/Rifle" instance=ExtResource("3")]
 
-[node name="Pistol" type="Node3D" parent="Camera/Weapons"]
-script = ExtResource("5")
-
-[node name="Model" parent="Camera/Weapons/Pistol" instance=ExtResource("6")]

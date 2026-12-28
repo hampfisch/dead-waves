@@ -12,7 +12,7 @@ const AIMED := Vector3(0.0, -0.103, -0.16)
 var cfg: ConfigFile = Data.rifle
 var state := GunState.new(cfg)
 var flight := Ballistics.new(cfg)
-var gun := ""  ## id of the gun from the box now in hand, empty for our own rifle
+var gun := ""  ## id of the gun from the box now in hand, empty for the first rifle, which is out of the game for now
 var action := "bolt"  ## or "semi" or "auto"
 var has_scope := true
 var flash := 1.0
@@ -65,9 +65,9 @@ func _ready() -> void:
 		_build(id, m, BoxGuns.numbers(id))
 
 
-func reset() -> void:
-	if gun:
-		hold("")
+func reset(id := gun) -> void:
+	if gun != id:
+		hold(id)
 	_stash.clear()
 	state = GunState.new(cfg)
 	breath = 1.0
@@ -78,7 +78,7 @@ func reset() -> void:
 	aim_override = false
 
 
-## Puts another gun in these hands: "" is the player's own rifle, anything else a gun from the box.
+## Puts another gun in these hands: an id from box_guns.cfg.
 ## All of them are built while loading, so this only swaps references.
 func hold(id: String) -> void:
 	_set_scoped(false)
@@ -99,7 +99,7 @@ func hold(id: String) -> void:
 	has_scope = cfg.get_value("scope", "fitted", true)
 	flash = cfg.get_value("model", "flash", 1.0)
 	_hip = cfg.get_value("model", "hold", HIP)
-	_aimed = Vector3(0.0, -float(cfg.get_value("model", "sight_height")), _hip.z + 0.08) if id else AIMED
+	_aimed = Vector3(0.0, -float(cfg.get_value("model", "sight_height")), _hip.z + float(cfg.get_value("model", "aim_closer", 0.08))) if id else AIMED
 	_hip_turn = (cfg.get_value("model", "tilt", Vector3(0.0, rad_to_deg(0.02), 0.0)) as Vector3) * PI / 180.0
 	_travel = cfg.get_value("model", "bolt_travel", 0.105)
 	_mag_out = cfg.get_value("model", "magazine_out", Vector3(0.0, -0.34, 0.05))
@@ -116,13 +116,12 @@ func forget(id: String) -> void:
 
 
 func is_full(id: String) -> bool:
+	return rounds_in(id) >= int(_built[id].cfg.get_value("ammo", "starting_rounds"))
+
+
+func rounds_in(id: String) -> int:
 	var s: GunState = state if gun == id else _stash.get(id)
-	var numbers: ConfigFile = _built[id].cfg
-	return s == null or s.magazine + s.reserve >= int(numbers.get_value("ammo", "starting_rounds"))
-
-
-func own_state() -> GunState:
-	return state if gun == "" else _stash[""]
+	return s.magazine + s.reserve if s else int(_built[id].cfg.get_value("ammo", "starting_rounds"))
 
 
 func _build(id: String, m: Node3D, numbers: ConfigFile) -> void:

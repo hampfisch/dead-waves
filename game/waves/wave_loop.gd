@@ -81,8 +81,7 @@ func left() -> int:
 func _rest(seconds: float) -> void:
 	state = BREAK
 	clock = seconds
-	var s := _game.rifle.own_state()
-	_game.crates.restock(plan, wave + 1, s.magazine + s.reserve)
+	_game.crates.restock(plan, wave + 1, _game.weapons.rounds())
 
 
 func _start() -> void:

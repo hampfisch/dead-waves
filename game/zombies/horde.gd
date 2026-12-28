@@ -3,7 +3,7 @@ extends Node3D
 ## Owns every zombie: spawning from the pool, steering, spacing, hits, dust and groans.
 
 signal struck_player(damage: float, from: Vector3)
-signal landed(killed: bool)  ## a bullet hit a living zombie
+signal landed(killed: bool, head: bool)  ## a bullet hit a living zombie
 signal killed(zombie: Zombie, head: bool, distance: float)
 
 var gore: Gore
@@ -327,7 +327,7 @@ func hit(info: Dictionary) -> Dictionary:
 	var r := z.take_hit(info.part, info.damage, info.position, info.velocity.normalized())
 	Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
 	if living:
-		landed.emit(r.killed)
+		landed.emit(r.killed, info.part == Wounds.HEAD)
 	if r.killed:
 		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
 		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)

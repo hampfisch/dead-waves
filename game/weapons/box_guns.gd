@@ -3,6 +3,7 @@ extends RefCounted
 ## The guns that come out of the box: their numbers, and their models fitted to the parts our rifle code moves.
 ## Their models point along +X with the origin at the trigger; ours point along -Z with parts named Bolt, Magazine, Muzzle.
 
+const HANDS := false  ## the gloved hands are off until they get more work (user, 27 Dec 2026)
 const DIR := "res://assets/models/guns/"
 
 static var _file: ConfigFile
@@ -46,7 +47,13 @@ static func title(id: String) -> String:
 	return _all().get_value(id, "name")
 
 
-static func build(id: String, detail := 0, with_hands := true) -> Node3D:
+## How many rounds of this gun an ammo crate gives for each round of the starting gun.
+static func crate_share(id: String) -> float:
+	var start: String = Data.economy.get_value("start", "gun")
+	return float(_all().get_value(id, "ammo/starting_rounds")) / float(_all().get_value(start, "ammo/starting_rounds"))
+
+
+static func build(id: String, detail := 0, with_hands := HANDS) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Model"
 	var body: Node3D = load(DIR + "%s_LOD%d.glb" % [id, detail]).instantiate()
@@ -76,6 +83,8 @@ static func build(id: String, detail := 0, with_hands := true) -> Node3D:
 		var hands: Node3D = load(DIR + id + "_hands.glb").instantiate()
 		hands.basis = turn
 		root.add_child(hands)
+	if id == "bar":
+		_open_sight(root, _all().get_value(id, "model/sight_height"))
 	var muzzle := Marker3D.new()
 	muzzle.name = "Muzzle"
 	muzzle.position = turn * (_all().get_value(id, "model/muzzle") as Vector3)
@@ -87,3 +96,38 @@ static func build(id: String, detail := 0, with_hands := true) -> Node3D:
 			mat.vertex_color_use_as_albedo = true
 			mat.vertex_color_is_srgb = false
 	return root
+
+
+## A wide thin ring to look through and a post with a white tip, both exactly on the line of sight.
+## The BAR's own sights are cut off by tools/clear_bar_sight.py.
+static func _open_sight(root: Node3D, line: float) -> void:
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.0105
+	ring.outer_radius = 0.0128
+	ring.rings = 40
+	ring.ring_segments = 8
+	_sight_part(root, ring, Vector3(0, line, 0.05), Color(0.05, 0.052, 0.055)).rotation.x = PI / 2.0
+	var foot := line - 0.012
+	_sight_part(root, _block(0.007, foot - 0.030, 0.007), Vector3(0, (foot + 0.030) / 2.0, 0.05), Color(0.05, 0.052, 0.055))
+	var tip := 0.0045
+	_sight_part(root, _block(0.0036, line - tip - 0.016, 0.006), Vector3(0, (line - tip + 0.016) / 2.0, -0.692), Color(0.04, 0.04, 0.043))
+	_sight_part(root, _block(0.0036, tip, 0.006), Vector3(0, line - tip / 2.0, -0.692), Color(0.9, 0.88, 0.8))
+
+
+static func _block(x: float, y: float, z: float) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = Vector3(x, y, z)
+	return b
+
+
+static func _sight_part(root: Node3D, mesh: PrimitiveMesh, at: Vector3, colour: Color) -> MeshInstance3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = colour
+	mat.roughness = 0.7
+	mesh.material = mat
+	var m := MeshInstance3D.new()
+	m.name = "Sight"
+	m.mesh = mesh
+	m.position = at
+	root.add_child(m)
+	return m

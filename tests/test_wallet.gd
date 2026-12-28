@@ -28,7 +28,7 @@ func test_box_is_fair() -> void:
 	rng.seed = 4
 	var seen := {}
 	for i in 6000:
-		var id := Wallet.draw(weights, "uzi", rng)
+		var id := Wallet.draw(weights, PackedStringArray(["uzi"]), rng)
 		seen[id] = seen.get(id, 0) + 1
 	check(not seen.has("uzi"), "never the gun already carried")
 	check(seen.size() == weights.size() - 1, "every other gun comes up")
@@ -55,3 +55,17 @@ func test_each_spin_costs_more() -> void:
 	check(w.spin_price() == 2000, "never above the highest price")
 	w.reset()
 	check(w.spin_price() == 500, "a new run starts cheap again")
+
+
+func test_a_headshot_pays_a_hundred() -> void:
+	var w := Wallet.new(cfg("economy"))
+	w.hit(true, true)
+	check(w.money == 100, "a headshot pays 100 all in, have %d" % w.money)
+
+
+func test_box_with_three_guns_carried() -> void:
+	var rng := RandomNumberGenerator.new()
+	var seen := {}
+	for i in 200:
+		seen[Wallet.draw({"a": 1.0, "b": 1.0, "c": 1.0, "d": 1.0, "e": 1.0}, PackedStringArray(["a", "c", "e"]), rng)] = true
+	check(seen.size() == 2 and seen.has("b") and seen.has("d"), "only the two guns not carried come up")

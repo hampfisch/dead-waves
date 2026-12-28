@@ -120,7 +120,7 @@ func use() -> bool:
 		return false
 	if state == CLOSED:
 		if _game.waves.wallet.pay_spin():
-			result = Wallet.draw(BoxGuns.weights(), _game.weapons.box_gun, _rng)
+			result = Wallet.draw(BoxGuns.weights(), _game.weapons.guns, _rng)
 			state = SPIN
 			_t = 0.0
 			_tick = 0.0
@@ -134,10 +134,10 @@ func use() -> bool:
 	return true
 
 
-## The F key: fills up the gun from the box that the player carries.
+## The F key: fills up the gun in hand.
 func buy_ammo() -> void:
-	var id := _game.weapons.box_gun
-	if not in_reach() or not id or state != CLOSED:
+	var id := _game.weapons.held
+	if not in_reach() or not _game.weapons.ready_() or state != CLOSED:
 		return
 	var price := BoxGuns.refill_price(id)
 	if _game.rifle.is_full(id):
@@ -194,9 +194,7 @@ func _words() -> String:
 	if state == SPIN:
 		return ""
 	if state == OFFER:
-		return "%s   E" % BoxGuns.title(result)
-	var out := "RANDOM GUN  $%d   E" % _game.waves.wallet.spin_price()
-	var id := _game.weapons.box_gun
-	if id:
-		out += "\n%s AMMO  $%d   F" % [BoxGuns.title(id), BoxGuns.refill_price(id)]
-	return out
+		var words := "%s   E" % BoxGuns.title(result)
+		return words + "\nTRADES YOUR %s" % BoxGuns.title(_game.weapons.held) if _game.weapons.full_hands() else words
+	var id := _game.weapons.held
+	return "RANDOM GUN  $%d   E\n%s AMMO  $%d   F" % [_game.waves.wallet.spin_price(), BoxGuns.title(id), BoxGuns.refill_price(id)]

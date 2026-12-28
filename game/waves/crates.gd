@@ -61,8 +61,23 @@ func _place(c: Node3D, at: Vector2, rounds: int) -> void:
 	var side := up.cross(Vector3.FORWARD.rotated(Vector3.UP, randf() * TAU)).normalized()
 	c.transform = Transform3D(Basis(side, up, side.cross(up)), Vector3(at.x, Ground.height(at.x, at.y) - 0.02, at.y))
 	c.set_meta("rounds", rounds)
-	(c.get_node("Label") as Label3D).text = "+%d   E" % rounds
+	_label(c)
 	c.visible = true
+
+
+## Rounds in a crate suit the gun in hand: a machine gun gets a belt where the sniper rifle gets a handful.
+func _amount(c: Node3D) -> int:
+	return maxi(1, roundi(int(c.get_meta("rounds")) * BoxGuns.crate_share(_game.weapons.held)))
+
+
+func _label(c: Node3D) -> void:
+	(c.get_node("Label") as Label3D).text = "+%d   E" % _amount(c)
+
+
+func _process(_delta: float) -> void:
+	for c in _crates:
+		if c.visible and c.position.distance_squared_to(_game.player.global_position) < 900.0:
+			_label(c)
 
 
 func _spot(on_road: bool, old: PackedVector2Array) -> Vector2:
@@ -99,5 +114,5 @@ func take(from: Vector3) -> int:
 	for c in on_map():
 		if c.position.distance_to(from) < float(_v("pickup_reach")):
 			_put_away(c)
-			return c.get_meta("rounds")
+			return _amount(c)
 	return 0

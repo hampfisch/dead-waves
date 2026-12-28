@@ -19,8 +19,10 @@ func reset() -> void:
 	spins = 0
 
 
-func hit(killed: bool) -> void:
+func hit(killed: bool, head := false) -> void:
 	var pay := int(_cfg.get_value("earn", "hit")) + (int(_cfg.get_value("earn", "kill")) if killed else 0)
+	if head:
+		pay = _cfg.get_value("earn", "headshot")
 	money += pay
 	earned += pay
 
@@ -44,16 +46,18 @@ func pay(price: int) -> bool:
 	return true
 
 
-## Picks a gun by weight, never the one already carried.
-static func draw(weights: Dictionary, carried: String, rng: RandomNumberGenerator) -> String:
+## Picks a gun by weight, never one already carried.
+static func draw(weights: Dictionary, carried: PackedStringArray, rng: RandomNumberGenerator) -> String:
 	var total := 0.0
 	for id: String in weights:
-		total += weights[id] if id != carried else 0.0
+		total += weights[id] if id not in carried else 0.0
+	var last := ""
 	var at := rng.randf() * total
 	for id: String in weights:
-		if id == carried:
+		if id in carried:
 			continue
+		last = id
 		at -= weights[id]
 		if at <= 0.0:
 			return id
-	return weights.keys()[0 if weights.keys()[0] != carried else 1]
+	return last

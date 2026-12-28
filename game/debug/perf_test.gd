@@ -323,30 +323,25 @@ func playtest(boot: Node) -> void:
 	_mouse(MOUSE_BUTTON_LEFT, true)
 	_mouse(MOUSE_BUTTON_LEFT, false)
 	await _wait(0.06)
-	expect.call(r.state.magazine == 9, "left mouse fires")
+	expect.call(r.state.magazine == 4, "left mouse fires")
 	expect.call(p.camera.global_rotation.x > pitch + 0.002, "recoil kicks the view up")
 	_hold(KEY_SHIFT, false)
 	_mouse(MOUSE_BUTTON_RIGHT, false)
 	await _wait(1.4)
 	expect.call(not r.scoped and r.state.can_fire(), "scope closes and the bolt has cycled")
 	await _key(KEY_R, 0.05)
-	await _wait(3.4)
-	expect.call(r.state.magazine == 10 and r.state.reserve == 29, "R reloads (%d / %d)" % [r.state.magazine, r.state.reserve])
+	await _wait(4.2)
+	expect.call(r.state.magazine == 5 and r.state.reserve == 44, "R reloads (%d / %d)" % [r.state.magazine, r.state.reserve])
 	await _key(KEY_2, 0.05)
-	await _wait(0.8)
-	expect.call(game.weapons.using_pistol and game.pistol.stow == 0.0 and not r.visible, "2 draws the pistol")
-	for i in 3:
-		_mouse(MOUSE_BUTTON_LEFT, true)
-		_mouse(MOUSE_BUTTON_LEFT, false)
-		await _wait(0.22)
-	expect.call(game.pistol.state.magazine == 12, "pistol fires three quick shots")
-	await _key(KEY_R, 0.05)
-	await _wait(1.8)
-	expect.call(game.pistol.state.magazine == 15, "pistol reloads from endless spares (%d rounds, phase %d at %.2f s, in hand %s)" % [game.pistol.state.magazine, game.pistol.state.phase, game.pistol.state.phase_time, game.weapons.using_pistol])
+	expect.call(game.weapons.slot == 0, "2 does nothing with one gun carried")
+	await _key(KEY_1, 0.05)
+	game.weapons.give("uzi")
+	await _wait(1.2)
+	expect.call(r.gun == "uzi" and r.stow == 0.0 and game.weapons.guns.size() == 2, "a second gun goes in slot 2")
 	_mouse(MOUSE_BUTTON_WHEEL_DOWN, true)
 	_mouse(MOUSE_BUTTON_WHEEL_DOWN, false)
-	await _wait(1.0)
-	expect.call(not game.weapons.using_pistol and r.stow == 0.0, "wheel swaps back to the rifle")
+	await _wait(1.2)
+	expect.call(r.gun == "m40" and r.stow == 0.0 and r.state.reserve == 44, "wheel swaps back to the M40, ammo as it was left")
 	expect.call(game.waves.wave == 1 and game.horde.alive_count() > 0 and game.waves.left() == 6, "wave 1 has started (%d of 6 on the map)" % game.horde.alive_count())
 	var crate: Node3D = game.crates.on_map()[0]
 	var ammo := r.state.reserve
@@ -397,7 +392,7 @@ func playtest(boot: Node) -> void:
 	var took := (Time.get_ticks_usec() - from) / 1000.0
 	expect.call(took < 8.0, "restart takes %.1f ms, no reload" % took)
 	await _click((menu.get_node("Restart") as Control).get_global_rect().get_center() * get_window().get_screen_transform().get_scale())
-	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 10 and r.state.reserve == 30 and game.waves.score.points == 0 and game.waves.shown() == 1, "Restart button starts fresh (playing %s, health %.2f, down %.2f, %d / %d, score %d, wave %d)" % [game.playing, p.health.share(), p.down, r.state.magazine, r.state.reserve, game.waves.score.points, game.waves.shown()])
+	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 5 and r.state.reserve == 45 and game.weapons.guns.size() == 1 and game.waves.score.points == 0 and game.waves.shown() == 1, "Restart button starts fresh (playing %s, health %.2f, down %.2f, %d / %d, score %d, wave %d)" % [game.playing, p.health.share(), p.down, r.state.magazine, r.state.reserve, game.waves.score.points, game.waves.shown()])
 	print("PLAYTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
 	Sfx.quit_game(bad[0])
 
@@ -473,9 +468,9 @@ func _self_test() -> void:
 			var look := Basis.looking_at(goal - eye)
 			# hold off by the calculated drop and drift, as a player would with the reticle
 			for i in 4:
-				look = Basis.looking_at((-look.z * eye.distance_to(goal) - _miss(b.ballistics, eye, look, goal, w)).normalized())
+				look = Basis.looking_at((-look.z * eye.distance_to(goal) - _miss(game.rifle.flight, eye, look, goal, w)).normalized())
 			hits.clear()
-			b.fire(eye, look, 0.0)
+			b.fire(eye, look, 0.0, game.rifle.flight)
 			for f in 70:
 				await get_tree().physics_frame
 				if hits:
@@ -773,19 +768,19 @@ func _zombie_shots(folder: String) -> void:
 	await _save(folder, "far_head")
 	r.aim_override = false
 	h.clear_all()
-	# pistol against a rush
-	game.weapons.switch(Weapons.SIDEARM)
+	# Uzi against a rush
+	game.weapons.give("uzi")
 	for i in 60:
 		h.spawn_around(3.0 + i * 0.7, 6.0 + i * 0.9, 0.0, 0.7)
 	p.yaw = 0.0
 	p.pitch = -0.12
 	await _frames(70)
-	game.pistol.pull_trigger()
+	game.rifle.pull_trigger()
 	await _frames(3)
-	await _save(folder, "pistol_rush")
-	game.pistol.aim_override = true
+	await _save(folder, "uzi_rush")
+	game.rifle.aim_override = true
 	await _frames(40)
-	await _save(folder, "pistol_aim")
+	await _save(folder, "uzi_aim")
 	Sfx.quit_game()
 
 
@@ -1014,25 +1009,25 @@ func _gun_test() -> void:
 	game.player.controls_on = true
 	game.waves.skip_to(8)
 	Engine.time_scale = 4.0
-	game.weapons.switch(Weapons.SIDEARM)
+	game.weapons.give("uzi")
 	await _wait(1.0)
+	game.rifle.state.unlimited = true
 	for i in 60:
-		for n in 3:
-			_mouse(MOUSE_BUTTON_LEFT, true)
-			_mouse(MOUSE_BUTTON_LEFT, false)
-			await _wait(0.22)
-		var fired := game.pistol.state.magazine
+		_mouse(MOUSE_BUTTON_LEFT, true)
+		await _wait(0.4)
+		_mouse(MOUSE_BUTTON_LEFT, false)
+		await _wait(0.15)
+		var s := game.rifle.state
+		var fired := s.magazine
 		_hold(KEY_R, true)
 		await _wait(0.05)
-		var began := game.pistol.state.phase
+		var began := s.phase
 		_hold(KEY_R, false)
-		await _wait(1.85)
-		var s := game.pistol.state
-		if fired != 12 or s.magazine != 15:
+		await _wait(2.0)
+		if fired > 29 or fired < 26 or s.magazine != 32:
 			bad += 1
-			print("FAIL  round %d: %d after firing, phase %d after R, then %d, phase %d at %.2f, pistol in hand %s, stow %.2f" % [i, fired, began, s.magazine, s.phase, s.phase_time, game.weapons.using_pistol, game.pistol.stow])
+			print("FAIL  round %d: %d after firing, phase %d after R, then %d, phase %d at %.2f, in hand %s" % [i, fired, began, s.magazine, s.phase, s.phase_time, game.rifle.gun])
 			await _wait(2.0)
-			s.magazine = 15
 	Engine.time_scale = 1.0
 	print("GUNTEST ", "PASSED" if bad == 0 else "FAILED %d of 60" % bad)
 	Sfx.quit_game(bad)
@@ -1123,7 +1118,7 @@ func _balance(who: String, start_seed: int) -> void:
 		p.controls_on = false
 		w.begin()
 		var reload := 0.0
-		var rounds := 10
+		var rounds := 5
 		var shots := 0
 		var log_ := PackedStringArray()
 		var last := 0
@@ -1159,7 +1154,7 @@ func _balance(who: String, start_seed: int) -> void:
 			if not goal:
 				continue
 			var gap := goal.flat().distance_to(h.target_flat())
-			var pistol := gap < 14.0
+			var close := gap < 14.0
 			if extra and extra.left > 0 and gap < extra.reach:
 				reload = extra.gap
 				extra.left -= 1
@@ -1176,18 +1171,18 @@ func _balance(who: String, start_seed: int) -> void:
 				chance *= 0.65
 			if goal.wounds.crawling:
 				chance *= 0.75
-			if pistol:
+			if close:
 				chance = skill[1]
 			shots += 1
-			rounds -= 0 if pistol else 1
-			reload = 0.38 if pistol else skill[3]
+			rounds -= 1
+			reload = maxf(1.05, skill[3] * 0.5) if close else skill[3]
 			if rounds <= 0:
-				rounds = 10
-				reload = 3.2
+				rounds = 5
+				reload = 3.9
 			if randf() < chance:
 				var part := Wounds.HEAD if randf() < skill[2] else ([Wounds.TORSO, Wounds.TORSO, Wounds.ARM_L, Wounds.LEG_R].pick_random() as int)
 				if goal.wounds.has(part):
-					h.hit({"collider": goal, "part": part, "damage": 26.0 if pistol else 100.0, "position": goal.part_position(part), "velocity": Vector3.FORWARD, "distance": gap})
+					h.hit({"collider": goal, "part": part, "damage": 150.0, "position": goal.part_position(part), "velocity": Vector3.FORWARD, "distance": gap})
 		print("%s: %s wave %d after %.0f min, score %s, lowest health per wave %s" % [skill[0], "died in" if p.health.is_dead() else "ALIVE at", w.wave, t / 60.0, Score.grouped(w.score.points), " ".join(log_)])
 		print("%s: earned by the end of each wave %s | bought %s | $%d left" % [skill[0], " ".join(purse), ", ".join(bought), w.wallet.money])
 	Sfx.quit_game()
@@ -1246,14 +1241,13 @@ func _trial_test(folder: String) -> void:
 	p.health.god = true
 	game.waves.clock = 1e6
 	AudioServer.set_bus_volume_db(0, 0.0)
-	var own := r.model
 	for id: String in BoxGuns.ids():
-		await _key(KEY_G, 0.05)
-		await _wait(0.6)
+		game.weapons.give(id)
+		await _wait(1.0)
 		p.controls_on = true
 		p.yaw = -0.3
 		p.pitch = -0.06
-		expect.call(r.gun == id and game.weapons.slot == Weapons.BOX, "%s: G key puts it in hand" % id)
+		expect.call(r.gun == id and game.weapons.held == id and game.weapons.guns.size() <= 3, "%s: in hand, carrying %s" % [id, ", ".join(game.weapons.guns)])
 		for lod in 2:
 			var m := BoxGuns.build(id, lod)
 			var box := _bounds(m)
@@ -1343,10 +1337,10 @@ func _trial_test(folder: String) -> void:
 		await _wait(0.4)
 	await _key(KEY_1, 0.05)
 	await _wait(1.4)
-	expect.call(r.gun == "" and r.model == own and r.state.magazine == 10, "1 brings our own rifle back, still loaded")
+	expect.call(r.gun == "m40" and game.weapons.guns == PackedStringArray(["m40", "m82", "uzi"]), "1 brings the M40 back; the third slot was traded twice (%s)" % ", ".join(game.weapons.guns))
 	await _key(KEY_3, 0.05)
 	await _wait(1.4)
-	expect.call(r.gun == "uzi" and r.state.magazine < 32, "3 brings the box gun back with %d rounds, as it was left" % r.state.magazine)
+	expect.call(r.gun == "uzi" and r.state.magazine < 32, "3 brings the Uzi back with %d rounds, as it was left" % r.state.magazine)
 	# one Barrett round through three in a row
 	game.weapons.give("m82")
 	await _wait(1.4)
@@ -1365,7 +1359,7 @@ func _trial_test(folder: String) -> void:
 	expect.call(down == 3 and game.waves.wallet.money == 165, "one Barrett round goes through three zombies (%d) and pays $%d" % [down, game.waves.wallet.money])
 	game.horde.frozen = false
 	game.restart()
-	expect.call(r.gun == "" and r.model == own and game.weapons.box_gun == "", "a restart brings our own rifle back and drops the box gun")
+	expect.call(r.gun == "m40" and game.weapons.guns.size() == 1, "a restart leaves only the M40")
 	print("TRIALTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
 	Sfx.quit_game(bad[0])
 
@@ -1389,13 +1383,12 @@ func _bounds(root: Node3D) -> AABB:
 func _trial_speed() -> void:
 	var h := game.horde
 	var r := game.rifle
-	for id: String in [""] + Array(BoxGuns.ids()):
+	for id: String in BoxGuns.ids():
 		game.restart()
 		game.player.health.god = true
 		game.player.pitch = -0.12
 		r.hold(id)
-		game.weapons.slot = Weapons.BOX if id else Weapons.OWN
-		game.weapons.box_gun = id
+		game.weapons.guns = PackedStringArray([id])
 		for i in 60:
 			h.spawn_around(lerpf(25.0, 90.0, i / 60.0), lerpf(26.0, 91.0, i / 60.0), 0.0, 0.5)
 		h.frozen = true
@@ -1411,7 +1404,7 @@ func _trial_speed() -> void:
 			r.trigger_override = true
 			firing = await _time()
 			r.trigger_override = false
-		print("%-6s in hand %.2f ms | gun and hands cost %.2f | while firing %s" % [id if id else "ours", held, held - without, "%.2f" % firing if firing else "-"])
+		print("%-6s in hand %.2f ms | the gun costs %.2f | while firing %s" % [id, held, held - without, "%.2f" % firing if firing else "-"])
 	var lying := Node3D.new()
 	game.add_child(lying)
 	game.restart()
@@ -1420,7 +1413,6 @@ func _trial_speed() -> void:
 	var bare := await _time()
 	for i in 10:
 		var g := BoxGuns.build(BoxGuns.ids()[i % 5], 1)
-		g.find_child("*_hands", true, false).free()
 		lying.add_child(g)
 		g.global_position = game.player.camera.to_global(Vector3(-2.0 + i * 0.45, -0.6, -3.0))
 	await _wait(0.5)
@@ -1479,6 +1471,10 @@ func _box_test(folder: String) -> void:
 	expect.call(w.money == 60, "a zombie that dies on its own pays nothing")
 	await _key(KEY_E, 0.05)
 	expect.call(b.state == GunBox.CLOSED and w.money == 60, "E far from the box does nothing")
+	z = game.horde.spawn(game.spawn + Vector3(0, 0, -15), "shambler")
+	game.horde.hit({"collider": z, "part": Wounds.HEAD, "damage": 100.0, "position": z.part_position(Wounds.HEAD), "velocity": Vector3.FORWARD})
+	expect.call(w.money == 160, "a headshot pays $100 (%d)" % w.money)
+	w.money = 60
 	# at the box
 	var out := b.global_position + b.global_basis.z * 2.3
 	p.place(Vector3(out.x, Ground.height(out.x, out.z) + 0.1, out.z), 0.0)
@@ -1490,6 +1486,11 @@ func _box_test(folder: String) -> void:
 	await _save(folder, "poor")
 	w.money = 1700
 	await _wait(1.4)
+	var had := game.rifle.state.magazine + game.rifle.state.reserve
+	Engine.time_scale = 5.0
+	await _wait(30.0)
+	Engine.time_scale = 1.0
+	expect.call(w.money == 1700 and game.weapons.guns.size() == 1 and game.rifle.state.magazine + game.rifle.state.reserve == had, "standing beside it for 30 s without a key gives nothing")
 	await _save(folder, "closed")
 	await _key(KEY_E, 0.05)
 	expect.call(b.state == GunBox.SPIN and w.money == 1200, "a spin costs $500 (left %d)" % w.money)
@@ -1504,7 +1505,7 @@ func _box_test(folder: String) -> void:
 	await _key(KEY_E, 0.05)
 	await _wait(1.5)
 	var full: int = game.rifle.cfg.get_value("ammo", "starting_rounds")
-	expect.call(game.weapons.box_gun == won and game.rifle.gun == won and game.rifle.state.magazine + game.rifle.state.reserve == full, "E takes it: %s in hand with %d rounds" % [won, full])
+	expect.call(game.weapons.held == won and game.weapons.guns == PackedStringArray(["m40", won]) and game.rifle.gun == won and game.rifle.state.magazine + game.rifle.state.reserve == full, "E takes it: %s in hand with %d rounds" % [won, full])
 	await _save(folder, "carrying")
 	# ammo
 	await _key(KEY_F, 0.05)
@@ -1514,28 +1515,46 @@ func _box_test(folder: String) -> void:
 	var price := BoxGuns.refill_price(won)
 	await _key(KEY_F, 0.05)
 	expect.call(w.money == 1200 - price and game.rifle.state.magazine + game.rifle.state.reserve == full, "F refills it for $%d" % price)
-	# crates still feed our own rifle, even with a box gun in hand
-	var own: int = game.rifle.own_state().reserve
 	var c := game.crates._crates[0]
 	game.crates._place(c, Vector2(p.global_position.x, p.global_position.z) + Vector2(0.5, 60.0), 10)
 	p.place(c.global_position + Vector3(0, 0.6, 1.4), 0.0)
 	await _frames(10)
 	await _key(KEY_E, 0.05)
-	expect.call(game.rifle.own_state().reserve == own + 10 and game.rifle.state.reserve + game.rifle.state.magazine == full, "a crate feeds our own rifle, not the box gun")
+	var gain := game.rifle.state.reserve + game.rifle.state.magazine - full
+	expect.call(gain == roundi(10 * BoxGuns.crate_share(won)) and game.rifle.rounds_in("m40") == 50, "a crate feeds only the gun in hand (%d rounds for %s)" % [gain, won])
 	# not taking it in time
 	p.place(Vector3(out.x, Ground.height(out.x, out.z) + 0.1, out.z), 0.0)
 	await _frames(10)
 	expect.call(w.spin_price() == 600, "the second spin costs $600")
 	w.money = 600
 	await _key(KEY_E, 0.05)
-	expect.call(b.result != won and w.money == 0, "the next spin is another gun (%s)" % b.result)
+	expect.call(b.result not in game.weapons.guns and w.money == 0, "the next spin is another gun (%s)" % b.result)
 	Engine.time_scale = 5.0
 	await _wait(15.0)
 	Engine.time_scale = 1.0
-	expect.call(b.state == GunBox.CLOSED and game.weapons.box_gun == won, "left too long: the box shuts, the old gun stays")
+	expect.call(b.state == GunBox.CLOSED and game.weapons.held == won and game.weapons.guns.size() == 2, "left too long: the box shuts, nothing changes")
+	for turn in 2:
+		w.money = 5000
+		await _key(KEY_1 if turn else KEY_2, 0.05)
+		await _wait(1.0)
+		var carried := game.weapons.guns.duplicate()
+		await _key(KEY_E, 0.05)
+		await _wait(3.6)
+		var next := b.result
+		_look_at(b.global_position + Vector3.UP * 0.9)
+		await _frames(5)
+		await _save(folder, "trade" if turn else "third")
+		await _key(KEY_E, 0.05)
+		await _wait(1.2)
+		if turn:
+			carried[0] = next
+		else:
+			carried.append(next)
+		expect.call(next != "" and game.weapons.guns == carried and game.rifle.gun == next, "%s: now carrying %s" % ["a fourth gun replaces the one in hand" if turn else "a third gun is added", ", ".join(game.weapons.guns)])
+
 	w.money = 900
 	game.restart()
-	expect.call(w.money == 0 and game.weapons.box_gun == "" and b.state == GunBox.CLOSED, "a new run starts with no money and no box gun")
+	expect.call(w.money == 0 and game.weapons.guns == PackedStringArray(["m40"]) and b.state == GunBox.CLOSED, "a new run starts with no money and only the M40")
 	print("BOXTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
 	Sfx.quit_game(bad[0])
 
@@ -1548,7 +1567,7 @@ func _shop(gun: Dictionary, bought: PackedStringArray, wave: int) -> Dictionary:
 		gun.left = gun.all
 		bought.append("%d:ammo" % wave)
 	if (gun.is_empty() or purse.money > price * 3 or gun.left < gun.all * 0.2) and purse.pay_spin():
-		var id := Wallet.draw(BoxGuns.weights(), gun.get("id", ""), game.box._rng)
+		var id := Wallet.draw(BoxGuns.weights(), PackedStringArray(["m40", gun.get("id", "")]), game.box._rng)
 		var c := BoxGuns.numbers(id)
 		var auto: bool = c.get_value("handling", "action", "bolt") == "auto"
 		var all: int = c.get_value("ammo", "starting_rounds")

@@ -1,77 +1,91 @@
 class_name Weapons
 extends Node3D
-## Which gun is in hand, and switching between them: our rifle, the pistol, and one gun from the box.
-## The rifle node holds both long guns in turn, so scope, sway and recoil work the same for each.
+## The guns being carried, at most three, and switching between them. The one Rifle node holds each in turn,
+## so scope, sway and recoil work the same for all of them.
 
-enum {OWN, SIDEARM, BOX}
+const MOST := 3
 
 var player: Player
-var slot := OWN
-var box_gun := ""  ## the gun from the box being carried, empty for none
-var using_pistol: bool:
+var guns := PackedStringArray()
+var slot := 0
+var held: String:  ## the gun chosen, which may still be on its way up
 	get:
-		return slot == SIDEARM
+		return guns[slot]
 
 @onready var rifle: Rifle = $Rifle
-@onready var pistol: Pistol = $Pistol
 
 
 func setup(p: Player, b: Bullets) -> void:
 	player = p
-	for g: Node3D in [rifle, pistol]:
-		g.player = p
-		g.bullets = b
+	rifle.player = p
+	rifle.bullets = b
+	reset()
 
 
 func reset() -> void:
-	rifle.reset()
-	pistol.reset()
-	box_gun = ""
-	slot = OWN
-	pistol.active = false
-	pistol.stow = 1.0
+	guns = PackedStringArray([Data.economy.get_value("start", "gun")])
+	slot = 0
+	rifle.reset(held)
 	rifle.active = true
 	rifle.stow = 0.0
 
 
 func current() -> GunState:
-	return pistol.state if slot == SIDEARM else rifle.state
+	return rifle.state
 
 
-## Carries a new gun from the box, full, in place of the old one.
+## True once the chosen gun is the one in hand.
+func ready_() -> bool:
+	return rifle.gun == held
+
+
+func full_hands() -> bool:
+	return guns.size() >= MOST
+
+
+## Adds a full gun, or trades the one in hand for it when already carrying three.
 func give(id: String) -> void:
-	if slot == BOX:
-		current().interrupt()
+	rifle.state.interrupt()
 	rifle.forget(id)
-	box_gun = id
-	slot = BOX
+	if id in guns:
+		slot = guns.find(id)
+	elif full_hands():
+		guns[slot] = id
+	else:
+		guns.append(id)
+		slot = guns.size() - 1
 
 
 func refill() -> void:
-	rifle.forget(box_gun)
+	rifle.forget(held)
+
+
+## Rounds carried, counted as rounds of the starting gun.
+func rounds() -> int:
+	var n := 0.0
+	for id in guns:
+		n += rifle.rounds_in(id) / BoxGuns.crate_share(id)
+	return roundi(n)
 
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not player.controls_on:
 		return
-	if event.is_action_pressed("weapon_1"):
-		switch(OWN)
-	elif event.is_action_pressed("weapon_2"):
-		switch(SIDEARM)
-	elif event.is_action_pressed("weapon_3"):
-		switch(BOX)
-	elif not rifle.scoped:
-		var count := 3 if box_gun else 2
+	for i in MOST:
+		if event.is_action_pressed("weapon_%d" % (i + 1)):
+			switch(i)
+			return
+	if not rifle.scoped:
 		if event.is_action_pressed("next_weapon"):
-			switch((slot + 1) % count)
+			switch((slot + 1) % guns.size())
 		elif event.is_action_pressed("previous_weapon"):
-			switch((slot + count - 1) % count)
+			switch((slot + guns.size() - 1) % guns.size())
 
 
 func switch(to: int) -> void:
-	if to == slot or (to == BOX and not box_gun):
+	if to == slot or to >= guns.size():
 		return
-	current().interrupt()
+	rifle.state.interrupt()
 	slot = to
 	Sfx.play("mag_out", -14.0, 0.05)
 
@@ -80,10 +94,7 @@ func switch(to: int) -> void:
 func _process(_delta: float) -> void:
 	if player.health.is_dead():
 		rifle.active = false
-		pistol.active = false
 		return
-	var long_gun := box_gun if slot == BOX else ""
-	if slot != SIDEARM and rifle.gun != long_gun and rifle.stow >= 1.0:
-		rifle.hold(long_gun)
-	rifle.active = slot != SIDEARM and pistol.stow >= 1.0 and rifle.gun == long_gun
-	pistol.active = slot == SIDEARM and rifle.stow >= 1.0
+	if not ready_() and rifle.stow >= 1.0:
+		rifle.hold(held)
+	rifle.active = ready_()
