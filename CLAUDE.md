@@ -15,8 +15,9 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
   10x speed, 75 s), `--guntest` (60 pistol reloads mid-wave). `tools/balance.sh`: pretend players of three skill levels, no window. One window at a time: two starve each other.
 - Speed at MacBook Air resolution: same, with `--preset=low|medium|high --bench=20`; `--ablate` prices each feature,
   `--crowd` is the worst case with 60 zombies on screen, `--zombies=N` sets the crowd for `--bench`
-- Screenshots: same, with `--shots=/absolute/folder` `--zombieshots=...` or `--waveshots=...`
+- Screenshots: same, with `--shots=/absolute/folder` `--zombieshots=`, `--waveshots=`, `--typeshots=` or `--worldshots=`
 - Rebuild terrain and scatter: `tools/build_world.sh`. Export app and zip: `tools/export.sh`
+- Rebuild the stand-in wrecks: Blender `-P tools/make_standin_wrecks.py`, then `tools/build_world.sh`. Icon: `-P tools/make_icon.py`
 - Rebuild the stand-in zombie: Blender `-P tools/make_standin_zombie.py`; stand-in guns: `python3 tools/make_standin_models.py`
 - After adding textures: `python3 tools/fix_imports.py`, then `tools/run.sh 300 --headless --import`
 - Never run two graphics benchmarks at once; they share the GPU.
@@ -39,6 +40,9 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Blood and dust: one shared emitter each, fed with `emit_particle`. Never one emitter per zombie.
 - Path searches stay on the worker thread (one took 17 ms).
 - `game/waves/`: `WavePlan` and `Score` are pure rules with unit tests; `WaveLoop` runs them; `Crates` is a fixed pool.
+- Wrecks, tyres, barrels and barriers are placed by `bake_terrain.py`; things under `MetalBody` ring when shot.
+- Scoped, `Game.focus_shadows` spends one sun-shadow split on the distance looked at. That is what keeps shadows sharp.
+- Players rebind keys in `user://controls.cfg`, copied from `data/controls.cfg` on first launch.
 - A new zombie type needs a section in `zombies.cfg`, a line in `[types]` of `waves.cfg` and points in `score.cfg`.
 - Zombies start only where `Horde.hidden` or `unseen` says so. Debug keys set `WaveLoop.tested`: no records that run.
 - **User rule: a stuck zombie must never hold up a wave.** `WaveLoop._free_stuck` respawns it nearer once, then it dies.
@@ -64,7 +68,8 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Dust trails behind distant moving zombies, so they can be spotted at 450 m (approved 27 Dec 2026).
 
 ## Status
-Milestone 1 approved by the user 27 Dec 2026 ("Range feels right"). Milestones 2 and 3 built on a stand-in zombie.
-Milestone 4 (crawler, runner) built. The user asked for milestones 4-6 in one go, then a talk about guns.
+Milestones 1 to 6 built (27 Dec 2026), all on stand-in guns, zombie and wrecks. The user approved the range (M1);
+milestones 2 to 6 await their playtest. Next: talk about guns with the user, real models, 20-minute test on a real Air.
+The name "Dead Meridian" and the icon (`tools/make_icon.py`) are proposals; the user has not confirmed them.
 Balance bot: beginner dies around wave 4-6, decent shot 10-14.
-Known: jagged shadow edges in the scope around 300 m (sun shadow resolution); planned for milestone 5.
+Poly Haven has a CC0 scanned `bolt_action_rifle_7_62` and `service_pistol` that could replace the stand-in guns.
