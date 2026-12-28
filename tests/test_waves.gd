@@ -31,11 +31,14 @@ func test_groups_add_up_to_the_wave() -> void:
 
 func test_types_join_at_their_wave() -> void:
 	var c := cfg("waves")
-	c.set_value("types", "runner", [5, 0.25])
 	var p := WavePlan.new(c)
-	check(not p.mix(4).has("runner"), "none before wave 5")
-	var m := p.mix(5)
-	check(m.runner > 0 and m.runner + m.shambler == p.size(5), "mixed in at wave 5: %s" % m)
+	for t: Array in [["crawler", 3], ["runner", 5]]:
+		check(not p.mix(t[1] - 1).has(t[0]) and p.mix(t[1])[t[0]] > 0, "%s joins at wave %d" % t)
+	for w in range(1, 41):
+		var n := 0
+		for v: int in p.mix(w).values():
+			n += v
+		check(n == p.size(w) and p.mix(w).shambler > 0, "wave %d: %s" % [w, p.mix(w)])
 
 
 func test_directions_open_up() -> void:
@@ -56,7 +59,7 @@ func test_enough_ammo_for_a_decent_shot() -> void:
 	for w in range(1, 61):
 		for hand: int in [0, 7, 40]:
 			var total := hand + p.crates(w, hand) * p.crate_rounds(w, hand)
-			check(total >= p.size(w) * 1.7, "wave %d with %d in hand: %d rounds for %d zombies" % [w, hand, total, p.size(w)])
+			check(total >= p.rounds_needed(w) and total >= p.size(w) * 1.7, "wave %d with %d in hand: %d rounds for %d zombies" % [w, hand, total, p.size(w)])
 			check(p.crates(w, hand) >= 2 and p.crates(w, hand) <= 8, "crate count")
 
 

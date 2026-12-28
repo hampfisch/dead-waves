@@ -59,6 +59,12 @@ func run_from_command_line() -> bool:
 		if arg.begins_with("--waveshots="):
 			_wave_shots(arg.get_slice("=", 1))
 			return true
+		if arg.begins_with("--typeshots="):
+			_type_shots(arg.get_slice("=", 1))
+			return true
+		if arg.begins_with("--balance="):  # tools/balance.sh
+			_balance(arg.get_slice("=", 1), int(arg.get_slice("=", 2)))
+			return true
 		if arg == "--reusetest":
 			_reuse_test()
 			return true
@@ -88,7 +94,8 @@ func start(seconds: float, quit_after: bool) -> void:
 	_modes.clear()
 	running = true
 	RenderingServer.viewport_set_measure_render_time(game.get_viewport().get_viewport_rid(), true)
-	Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+	if not Game.is_test():
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 	game.restart()
 	_fill()
 
@@ -371,7 +378,7 @@ func playtest(boot: Node) -> void:
 	var took := (Time.get_ticks_usec() - from) / 1000.0
 	expect.call(took < 8.0, "restart takes %.1f ms, no reload" % took)
 	await _click((menu.get_node("Restart") as Control).get_global_rect().get_center() * get_window().get_screen_transform().get_scale())
-	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 10 and r.state.reserve == 30 and game.waves.score.points == 0 and game.waves.shown() == 1, "Restart button starts fresh")
+	expect.call(game.playing and p.health.share() == 1.0 and p.down == 0.0 and r.state.magazine == 10 and r.state.reserve == 30 and game.waves.score.points == 0 and game.waves.shown() == 1, "Restart button starts fresh (playing %s, health %.2f, down %.2f, %d / %d, score %d, wave %d)" % [game.playing, p.health.share(), p.down, r.state.magazine, r.state.reserve, game.waves.score.points, game.waves.shown()])
 	print("PLAYTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
 	Sfx.quit_game(bad[0])
 
@@ -828,7 +835,7 @@ func _wave_test() -> void:
 	var popped := [0, 0]
 	Engine.time_scale = 10.0
 	var last_spots := PackedVector3Array()
-	for n: int in [1, 2, 3, 6, 11, 16]:
+	for n: int in [1, 3, 5, 6, 11, 16]:
 		if n == 1:
 			w.begin()
 		elif n != w.shown():
@@ -875,7 +882,7 @@ func _wave_test() -> void:
 			"wave %d: %d of %d killed in %.0f s, most at once %d, from %d directions, nearest start %.0f m, %d crates%s" % [
 			n, killed, w.plan.size(n), t, most, bearings.size(), nearest_start, spots.size(), "" if moved else ", CRATES DID NOT MOVE"])
 		expect.call(is_equal_approx(ceilf(w.clock), 15.0), "15 second countdown follows")
-	expect.call(popped[1] >= 177 and popped[0] * 50 <= popped[1], "%d of %d zombies appeared in plain view" % popped)
+	expect.call(popped[1] >= 187 and popped[0] * 50 <= popped[1], "%d of %d zombies appeared in plain view" % popped)
 	# a whole wave that cannot take a step must still end without a shot: half hidden, half in plain view
 	w.skip_to(1)
 	while w.state == WaveLoop.BREAK or w._queue:
@@ -1033,3 +1040,108 @@ func _reuse_test() -> void:
 	var ok := await _reuse_check()
 	print("REUSETEST ", "PASSED" if ok else "FAILED")
 	Sfx.quit_game(0 if ok else 1)
+
+
+## Every type side by side, then through the scope.
+func _type_shots(folder: String) -> void:
+	DirAccess.make_dir_recursive_absolute(folder)
+	seed(4)
+	var h := game.horde
+	var p := game.player
+	game.restart()
+	p.health.god = true
+	var c := p.global_position
+	for i in 9:
+		h.spawn(Vector3(c.x - 6.0 + 1.5 * i, 0, c.z - 11.0), h.types[i % h.types.size()])
+	p.pitch = -0.22
+	for f in 45:
+		await get_tree().process_frame
+		if f == 44:
+			h.frozen = true
+	await _save(folder, "types")
+	h.frozen = false
+	h.clear_all()
+	for t: String in ["runner", "crawler"]:
+		h.clear_all()
+		var z: Zombie = null
+		for i in 300:
+			var a := randf_range(-0.7, 0.7)
+			var q := Vector2(c.x + sin(a) * 170.0, c.z - cos(a) * 170.0)
+			if not h.paths.blocked(q.x, q.y) and not h.hidden(q):
+				z = h.spawn(Vector3(q.x, 0, q.y), t)
+				break
+		game.rifle.zoom_index = 2
+		game.rifle.aim_override = true
+		for f in 90:
+			_look_at(z.global_position + Vector3.UP * 0.8)
+			await get_tree().process_frame
+		await _save(folder, "scope_" + t)
+		game.rifle.aim_override = false
+		await _wait(0.4)
+	Sfx.quit_game()
+
+
+## Plays whole runs with a pretend shooter to see where each skill level dies. It never leaves the hill and
+## never runs dry (unit tests cover the ammo supply), and it stops after 35 minutes of play. Hit chances fall with distance and with speed; everything else is the real game.
+func _balance(who: String, start_seed: int) -> void:
+	var h := game.horde
+	var w := game.waves
+	var p := game.player
+	for skill: Array in [["beginner", 0.45, 0.25, 3.2], ["decent", 0.68, 0.45, 2.5], ["expert", 0.88, 0.70, 2.0]]:
+		if skill[0] != who:
+			continue
+		seed(start_seed)
+		w._rng.seed = start_seed
+		game.restart()
+		p.controls_on = false
+		w.begin()
+		var reload := 0.0
+		var rounds := 10
+		var shots := 0
+		var log_ := PackedStringArray()
+		var last := 0
+		var t := 0.0
+		var lowest := 1.0
+		while not p.health.is_dead() and w.wave < 25 and t < 2100.0:
+			await get_tree().process_frame
+			var d := get_process_delta_time()
+			t += d
+			lowest = minf(lowest, p.health.share())
+			if w.wave != last:
+				log_.append("%d:%.0f%%" % [last, lowest * 100.0])
+				last = w.wave
+				lowest = 1.0
+				shots = 0
+			reload -= d
+			if reload > 0.0 or w.state != WaveLoop.FIGHT:
+				continue
+			var goal: Zombie = null
+			var threat := 1e9
+			for z in h.living():
+				var eta := z.flat().distance_to(h.target_flat()) / z._v("crawl_speed" if z.wounds.crawling else "walk_speed")
+				if eta < threat and not h.hidden(z.flat()):
+					threat = eta
+					goal = z
+			if not goal:
+				continue
+			var gap := goal.flat().distance_to(h.target_flat())
+			var pistol := gap < 14.0
+			var chance: float = lerpf(skill[1], skill[1] * 0.35, clampf(gap / 350.0, 0.0, 1.0))
+			if goal.type == "runner" and not goal.wounds.crawling:
+				chance *= 0.65
+			if goal.wounds.crawling:
+				chance *= 0.75
+			if pistol:
+				chance = skill[1]
+			shots += 1
+			rounds -= 0 if pistol else 1
+			reload = 0.38 if pistol else skill[3]
+			if rounds <= 0:
+				rounds = 10
+				reload = 3.2
+			if randf() < chance:
+				var part := Wounds.HEAD if randf() < skill[2] else ([Wounds.TORSO, Wounds.TORSO, Wounds.ARM_L, Wounds.LEG_R].pick_random() as int)
+				if goal.wounds.has(part):
+					h.hit({"collider": goal, "part": part, "damage": 26.0 if pistol else 100.0, "position": goal.part_position(part), "velocity": Vector3.FORWARD, "distance": gap})
+		print("%s: %s wave %d after %.0f min, score %s, lowest health per wave %s" % [skill[0], "died in" if p.health.is_dead() else "ALIVE at", w.wave, t / 60.0, Score.grouped(w.score.points), " ".join(log_)])
+	Sfx.quit_game()

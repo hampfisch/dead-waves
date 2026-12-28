@@ -106,6 +106,14 @@ def walk(limp, reach, lean, sway):
         return p, (0, 0, -.035 + .018 * abs(S(t)) )
     return f
 action("walk_a-loop", 1.5, walk(.55, 28, 14, 5)); action("walk_b-loop", 1.7, walk(.8, 62, 9, 7)); action("walk_c-loop", 1.4, walk(.9, 8, 22, 4))
+def run(t):
+    p = {}
+    for n, ph in (("L", 0), ("R", .5)):
+        sw = S(t, ph); lift = max(0, S(t, ph + .22)); p[f"UpperLeg.{n}"] = R(-46 * sw - 16); p[f"LowerLeg.{n}"] = R(16 + 84 * lift); p[f"Foot.{n}"] = R(6 - 16 * sw)
+    p["Hips"] = R(10, 3 * S(t), 9 * S(t)); p["Spine"] = R(16, -3 * S(t), -10 * S(t)); p["Chest"] = R(12, 0, -10 * S(t, .04)); p["Neck"] = R(-16); p["Head"] = R(-16 + 5 * S(2 * t), 8 * S(t, .3), 6 * S(t, .6))
+    p["UpperArm.L"] = R(-44 + 34 * S(t), 16); p["LowerArm.L"] = R(-52 + 16 * S(t, .1)); p["UpperArm.R"] = R(-44 - 34 * S(t), -16); p["LowerArm.R"] = R(-52 - 16 * S(t, .1)); p["Hand.L"] = R(24); p["Hand.R"] = R(24)
+    return p, (0, 0, -.05 + .055 * abs(S(t, .12)))
+action("run-loop", .62, run, 1)
 def crawl(t):
     p = {"Hips": R(78, 3 * S(t), 5 * S(t)), "Spine": R(-10, 0, 7 * S(t)), "Chest": R(-14, 0, 6 * S(t)), "Neck": R(-26), "Head": R(-30, 6 * S(t))}
     for n, ph, s in (("L", 0, 1), ("R", .5, -1)):

@@ -58,10 +58,10 @@ func play(key: String, volume_db := 0.0, vary := 0.0) -> void:
 
 
 ## Positional sound that arrives late, as sound really does over distance.
-func play_at(key: String, position: Vector3, volume_db := 0.0, vary := 0.05) -> void:
+func play_at(key: String, position: Vector3, volume_db := 0.0, vary := 0.05, pitch := 1.0) -> void:
 	var cam := listener
 	var delay := cam.global_position.distance_to(position) / SPEED_OF_SOUND if cam else 0.0
-	_delayed.append({"key": key, "at": position, "db": volume_db, "vary": vary, "t": delay})
+	_delayed.append({"key": key, "at": position, "db": volume_db, "vary": vary, "t": delay, "pitch": pitch})
 
 
 func loop(key: String, volume_db: float) -> void:
@@ -105,5 +105,5 @@ func _process(delta: float) -> void:
 			p.stream = _streams[d.key].pick_random()
 			p.global_position = d.at
 			p.volume_db = d.db
-			p.pitch_scale = 1.0 + randf_range(-d.vary, d.vary)
+			p.pitch_scale = d.pitch * (1.0 + randf_range(-d.vary, d.vary))
 			p.play()

@@ -21,6 +21,9 @@ var _t0 := Time.get_ticks_msec()
 
 func _ready() -> void:
 	get_tree().auto_accept_quit = false
+	if Game.is_test():  # leave the real mouse and keyboard to whoever is using this Mac
+		get_window().mouse_passthrough = true
+		get_window().unfocusable = true
 	$Picture.texture = _view.get_texture()
 	get_window().size_changed.connect(_fit)
 	Settings.changed.connect(_fit)

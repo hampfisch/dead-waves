@@ -19,6 +19,7 @@ var hurry := 1.0  ## set for the last few of a wave
 var _yaw := 0.0
 var _pace := 1.0
 var _walk := 0
+var _runs := false
 var _t := 0.0
 var _length := 1.0
 var _struck := false
@@ -33,7 +34,7 @@ var _body: MeshInstance3D
 var _ap: AnimationPlayer
 
 
-func setup(h: Horde, r: ZombieRig, kind: String) -> void:
+func setup(h: Horde, r: ZombieRig, kind := "shambler") -> void:
 	horde = h
 	rig = r
 	type = kind
@@ -46,24 +47,33 @@ func setup(h: Horde, r: ZombieRig, kind: String) -> void:
 	visible = false
 
 
+func voice() -> float:
+	return _v("voice")
+
+
 func _v(key: String) -> float:
 	return Data.zombies.get_value(type, key)
 
 
-func spawn(at: Vector3, yaw: float) -> void:
-	wounds.reset()
+func spawn(at: Vector3, yaw: float, kind := "shambler") -> void:
+	type = kind
+	wounds.reset(kind)
+	if wounds.crawling:  # these lost their legs long ago
+		wounds.gone |= [1 << Wounds.SHIN_L, 1 << Wounds.SHIN_R, 1 << Wounds.SHIN_L | 1 << Wounds.SHIN_R].pick_random()
+	_runs = Data.zombies.get_value(type, "gait") == "run"
 	life += 1
 	_pace = 1.0 + randf_range(-1.0, 1.0) * _v("speed_variation")
-	_walk = randi() % rig.clip("walks").size()
+	_walk = randi() % rig.clip("runs" if _runs else "walks").size()
 	var shade := randf_range(0.72, 1.15)
-	tint = Vector3(shade * randf_range(0.92, 1.08), shade, shade * randf_range(0.88, 1.06))
+	var dye: Array = Data.zombies.get_value(type, "tint")
+	tint = Vector3(shade * randf_range(0.92, 1.08) * dye[0], shade * dye[1], shade * randf_range(0.88, 1.06) * dye[2])
 	_body.set_instance_shader_parameter("tint", tint)
-	_body.set_instance_shader_parameter("gone", 0)
-	scale = Vector3.ONE * randf_range(0.94, 1.07)
+	_body.set_instance_shader_parameter("gone", wounds.gone)
+	scale = Vector3.ONE * randf_range(0.94, 1.07) * _v("size")
 	_yaw = yaw
 	hurry = 1.0
-	_tilt = 0.0
-	_up = Vector3.UP
+	_tilt = 1.0 if wounds.crawling else 0.0
+	_up = Ground.normal(at.x, at.z) if wounds.crawling else Vector3.UP
 	_knock = Vector2.ZERO
 	path.clear()
 	state = WALK
@@ -116,7 +126,7 @@ func _play_walk() -> void:
 	if wounds.crawling:
 		_play(rig.clip("crawl"), _v("crawl_speed") * _pace / float(rig.clip("crawl_metres_per_second")), 0.35)
 	else:
-		_play(rig.clip("walks")[_walk], _v("walk_speed") * _pace / float(rig.clip("walk_metres_per_second")[_walk]), 0.25)
+		_play(rig.clip("runs" if _runs else "walks")[_walk], _v("walk_speed") * _pace / float(rig.clip("run_metres_per_second" if _runs else "walk_metres_per_second")[_walk]) / _v("size"), 0.25)
 
 
 func tick(delta: float, target: Vector3, interval: float) -> void:
@@ -140,7 +150,7 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 				if _can_reach(gap, target):
 					state = ATTACK
 					_struck = false
-					_play(rig.clip("crawl_attack" if wounds.crawling else "attack"), 1.0, 0.15)
+					_play(rig.clip("crawl_attack" if wounds.crawling else "attack"), _v("attack_tempo"), 0.15)
 					horde.attack_started(self)
 			at += (Vector2(sin(_yaw), cos(_yaw)) * speed + push) * delta
 			step += speed * delta
@@ -256,13 +266,8 @@ func part_position(part: int) -> Vector3:
 func take_hit(part: int, damage: float, at: Vector3, direction: Vector3) -> Dictionary:
 	_flush()
 	var r := wounds.hit(part, damage)
-	var gore := horde.gore
 	var big := damage > 60.0
-	gore.spray(at, (direction * 0.8 + Vector3.UP * 0.15).normalized(), 1.5 if big else 0.7)
-	if big:
-		gore.spray(at, (-direction + Vector3.UP * 0.4).normalized() * 0.5, 0.5)
-		var behind := at + Vector3(direction.x, 0, direction.z).normalized() * randf_range(0.8, 2.2)
-		gore.stain(behind, randf_range(0.5, 1.0))
+	_bleed(at, direction, big)
 	if r.lost >= 0:
 		_lose(r.lost, direction, big)
 	if r.killed:
@@ -278,6 +283,15 @@ func take_hit(part: int, damage: float, at: Vector3, direction: Vector3) -> Dict
 		_play(rig.clip("stagger"), 1.0, 0.06)
 		_knock = Vector2(direction.x, direction.z) * 1.8
 	return r
+
+
+func _bleed(at: Vector3, direction: Vector3, big: bool) -> void:
+	var gore := horde.gore
+	gore.spray(at, (direction * 0.8 + Vector3.UP * 0.15).normalized(), 1.5 if big else 0.7)
+	if big:
+		gore.spray(at, (-direction + Vector3.UP * 0.4).normalized() * 0.5, 0.5)
+		var behind := at + Vector3(direction.x, 0, direction.z).normalized() * randf_range(0.8, 2.2)
+		gore.stain(behind, randf_range(0.5, 1.0))
 
 
 func _lose(part: int, direction: Vector3, big: bool) -> void:

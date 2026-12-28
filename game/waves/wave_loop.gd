@@ -29,9 +29,8 @@ class Watch:
 
 
 func setup(game: Game) -> void:
-	for arg in OS.get_cmdline_user_args():
-		if arg.trim_prefix("--").get_slice("=", 0) in ["playtest", "wavetest", "bench", "shots", "waveshots"]:
-			score = Score.new(Data.score, "user://test_best.cfg")  # tests never touch the real records
+	if Game.is_test():
+		score = Score.new(Data.score, "user://test_best.cfg")  # tests never touch the real records
 	_game = game
 	game.horde.killed.connect(_on_killed)
 

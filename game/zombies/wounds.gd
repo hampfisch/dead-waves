@@ -20,14 +20,14 @@ var _type: String
 
 func _init(cfg: ConfigFile, type: String) -> void:
 	_cfg = cfg
+	reset(type)
+
+
+func reset(type := _type) -> void:
 	_type = type
-	reset()
-
-
-func reset() -> void:
 	health = _cfg.get_value(_type, "health")
 	dead = false
-	crawling = false
+	crawling = _cfg.get_value(_type, "starts_crawling")
 	gone = 0
 	_limb_damage.resize(PARTS)
 	_limb_damage.fill(0.0)

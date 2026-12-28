@@ -46,11 +46,15 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("debug_god_mode"):
 		game.waves.tested = true
 		game.player.health.god = not game.player.health.god
-	elif event.is_action_pressed("debug_spawn_shambler"):
-		game.horde.spawn_around(12.0, 25.0, game.player.yaw, 0.3)
 	elif event.is_action_pressed("debug_spawn_horde"):
+		game.waves.tested = true
 		for i in int(Data.zombies.get_value("crowd", "most_alive")):
-			game.horde.spawn_around(20.0, 130.0)
+			game.horde.spawn_around(20.0, 130.0, 0.0, PI, game.horde.types[i % game.horde.types.size()])
+	elif event.is_action_type() and game.horde.types:
+		for t in game.horde.types:
+			if InputMap.has_action("debug_spawn_" + t) and event.is_action_pressed("debug_spawn_" + t):
+				game.waves.tested = true
+				game.horde.spawn_around(12.0, 25.0, game.player.yaw, 0.3, t)
 
 
 func _process(delta: float) -> void:

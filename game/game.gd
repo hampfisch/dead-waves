@@ -28,6 +28,11 @@ var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 @onready var crates: Crates = $Crates
 
 
+## Test runs are started with --window.
+static func is_test() -> bool:
+	return "--window" in OS.get_cmdline_user_args()
+
+
 func _ready() -> void:
 	var az := deg_to_rad(SUN_AZIMUTH)
 	var el := deg_to_rad(SUN_ELEVATION)
@@ -129,7 +134,8 @@ func restart() -> void:
 func set_playing(on: bool) -> void:
 	playing = on
 	player.controls_on = on
-	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
+	if not is_test():
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 	if on:
 		waves.begin()
 		resumed.emit()
@@ -218,7 +224,7 @@ func _warm_zombies(i: int) -> void:
 	var at := player.global_position + Vector3(ahead.x, 0, ahead.z).normalized() * 7.0
 	if i < 12:
 		for n in 5:
-			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)))
+			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)), horde.types[n % horde.types.size()])
 	crates._place(crates._crates[0], Vector2(at.x, at.z), 10)
 	if i == 11:
 		weapons.switch(false)

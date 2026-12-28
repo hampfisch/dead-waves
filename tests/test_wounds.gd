@@ -67,3 +67,12 @@ func test_reset_makes_it_whole() -> void:
 	w.reset()
 	check(not w.dead and not w.crawling and w.gone == 0 and w.health == 140.0, "pooled zombies start fresh")
 	check(w.hit(Wounds.ARM_L, 30.0).lost == -1, "old limb damage is forgotten")
+
+
+func test_crawlers_start_low_and_runners_are_weak() -> void:
+	var w := Wounds.new(cfg("zombies"), "crawler")
+	check(w.crawling and not w.hit(Wounds.LEG_L, 100.0).began_crawling, "already crawling")
+	w.reset("runner")
+	check(not w.crawling and w.hit(Wounds.TORSO, 100.0).killed, "one body shot stops a runner")
+	w.reset("shambler")
+	check(not w.crawling and w.health == 140.0, "a pooled body can change type")

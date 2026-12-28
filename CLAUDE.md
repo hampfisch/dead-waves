@@ -12,7 +12,7 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - In-game tests (need a screen): `tools/run.sh 60 --windowed --resolution 1280x800 -- --window --playtest`
   (real menu and input path, death, restart), `--selftest` (headshots at 100-450 m in three winds, map border),
   `--zombietest` (every body part, paths around rocks, pooling), `--wavetest` (a bot plays waves 1, 2, 3, 6, 11, 16 at
-  10x speed, 75 s), `--guntest` (60 pistol reloads mid-wave). One window at a time: two starve each other.
+  10x speed, 75 s), `--guntest` (60 pistol reloads mid-wave). `tools/balance.sh`: pretend players of three skill levels, no window. One window at a time: two starve each other.
 - Speed at MacBook Air resolution: same, with `--preset=low|medium|high --bench=20`; `--ablate` prices each feature,
   `--crowd` is the worst case with 60 zombies on screen, `--zombies=N` sets the crowd for `--bench`
 - Screenshots: same, with `--shots=/absolute/folder` `--zombieshots=...` or `--waveshots=...`
@@ -42,6 +42,7 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - A new zombie type needs a section in `zombies.cfg`, a line in `[types]` of `waves.cfg` and points in `score.cfg`.
 - Zombies start only where `Horde.hidden` or `unseen` says so. Debug keys set `WaveLoop.tested`: no records that run.
 - **User rule: a stuck zombie must never hold up a wave.** `WaveLoop._free_stuck` respawns it nearer once, then it dies.
+- `--window` marks a test run: it ignores the real mouse and keyboard, never captures the pointer. Always pass it.
 - Test runs keep records in `user://test_best.cfg`, never `best.cfg`.
 - List every outside asset in `CREDITS.md`.
 
@@ -59,9 +60,11 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - `duplicate()` re-reads an instanced file unless `scene_file_path` is cleared.
 
 ## Agreed design additions
+- **No tank zombies** (user, 27 Dec 2026), so no helmet or armour rules. Roster: shambler, crawler, runner.
 - Dust trails behind distant moving zombies, so they can be spotted at 450 m (approved 27 Dec 2026).
 
 ## Status
 Milestone 1 approved by the user 27 Dec 2026 ("Range feels right"). Milestones 2 and 3 built on a stand-in zombie.
-Next: user playtest of the wave loop, a real zombie model from the user, Air speed test, then milestone 4 (all types).
+Milestone 4 (crawler, runner) built. The user asked for milestones 4-6 in one go, then a talk about guns.
+Balance bot: beginner dies around wave 4-6, decent shot 10-14.
 Known: jagged shadow edges in the scope around 300 m (sun shadow resolution); planned for milestone 5.

@@ -7,7 +7,9 @@ signal killed(zombie: Zombie, head: bool, distance: float)
 
 var gore: Gore
 var paths: Paths
-var rig: ZombieRig
+var rig: ZombieRig  ## the first model; its material and scraps serve the shared effects
+var types := PackedStringArray()
+var _rigs := {}  ## model name -> ZombieRig. Types may share a model, and then share its pool
 var cost_ms := 0.0  ## time spent in the last frame, for the speed tests
 var frozen := false
 var _all: Array[Zombie] = []
@@ -30,24 +32,31 @@ func setup(game: Game) -> void:
 	_game = game
 	gore = game.gore
 	paths = Paths.new(load("res://world/terrain/walk_grid.res"))
-	rig = ZombieRig.new(Data.zombies.get_value("shambler", "model"))
+	types = Data.waves.get_section_keys("types")
+	for t in types:
+		var model: String = Data.zombies.get_value(t, "model")
+		if not _rigs.has(model):
+			_rigs[model] = ZombieRig.new(model)
+	rig = _rigs.values()[0]
 	var grain := NoiseTexture2D.new()
 	grain.seamless = true
 	grain.generate_mipmaps = true
 	grain.noise = FastNoiseLite.new()
 	(grain.noise as FastNoiseLite).fractal_octaves = 5
-	rig.material.set_shader_parameter("grain", grain)
+	for r: ZombieRig in _rigs.values():
+		r.material.set_shader_parameter("grain", grain)
 	gore.setup(rig)
 	_far = Data.zombies.get_value("dust", "visible_from")
 	_dust = Gore.emitter(760, 3.6, Vector2(1.3, 3.0), 0.0, 0.0, Vector2(0.3, 1.7), 0.2, Color(1.0, 0.96, 0.88), 0.9)
 	var m := (_dust.draw_pass_1 as QuadMesh).material as ShaderMaterial
 	m.set_shader_parameter("fade_near", _far)
 	add_child(_dust)
-	for i in int(Data.zombies.get_value("crowd", "most_alive")) + int(Data.zombies.get_value("crowd", "bodies")):
-		var z := Zombie.new()
-		add_child(z)
-		z.setup(self, rig, "shambler")
-		_all.append(z)
+	for r: ZombieRig in _rigs.values():
+		for i in int(Data.zombies.get_value("crowd", "most_alive")) + int(Data.zombies.get_value("crowd", "bodies")):
+			var z := Zombie.new()
+			add_child(z)
+			z.setup(self, r)
+			_all.append(z)
 
 
 func alive_count() -> int:
@@ -57,21 +66,25 @@ func alive_count() -> int:
 	return n
 
 
-func spawn(at: Vector3) -> Zombie:
+func spawn(at: Vector3, type := "shambler") -> Zombie:
 	if alive_count() >= int(Data.zombies.get_value("crowd", "most_alive")):
 		return null
+	var model: ZombieRig = _rigs[Data.zombies.get_value(type, "model")]
 	var z: Zombie = null
 	for c in _all:
-		if c.state == Zombie.OFF:
+		if c.state == Zombie.OFF and c.rig == model:
 			z = c
 			break
-	if not z and _dead:
-		z = _dead.pop_front()
+	if not z:
+		for c in _dead:
+			if c.rig == model:
+				z = c
+				break
 	if not z:
 		return null
 	_dead.erase(z)  # a body that sank this very frame is still listed, and would be cleaned up while walking
 	var to := _game.player.global_position - at
-	z.spawn(at, atan2(to.x, to.z))
+	z.spawn(at, atan2(to.x, to.z), type)
 	_live.append(z)
 	return z
 
@@ -95,7 +108,7 @@ func send_group(type: String, n: int, side: float, width: float) -> void:
 			if not paths.blocked(q.x, q.y) and (unseen(q) or attempt > 9):
 				p = q
 				break
-		spawn(Vector3(p.x, 0, p.y))
+		spawn(Vector3(p.x, 0, p.y), type)
 
 
 ## A place the player cannot see: behind ground or rock first, then outside the view, then far off.
@@ -146,13 +159,13 @@ func move_closer(z: Zombie) -> bool:
 
 
 ## Somewhere open, `near` to `far` metres away. `spread` is half the arc in radians around `yaw`.
-func spawn_around(near: float, far: float, yaw := 0.0, spread := PI) -> Zombie:
+func spawn_around(near: float, far: float, yaw := 0.0, spread := PI, type := "shambler") -> Zombie:
 	var c := _game.player.global_position
 	for i in 30:
 		var a := yaw + randf_range(-spread, spread)
 		var p := c + Vector3(-sin(a), 0, -cos(a)) * randf_range(near, far)
 		if not paths.blocked(p.x, p.z) and maxf(absf(p.x), absf(p.z)) < 420.0:
-			return spawn(Vector3(p.x, 0, p.z))
+			return spawn(Vector3(p.x, 0, p.z), type)
 	return null
 
 
@@ -206,7 +219,7 @@ func _process(delta: float) -> void:
 		_groan = randf_range(0.7, 2.4)
 		var z: Zombie = _live.pick_random() if _live else null
 		if z and z.alive() and z.global_position.distance_to(eye) < 140.0:
-			Sfx.play_at("zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12)
+			Sfx.play_at("zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12, z.voice())
 	cost_ms = (Time.get_ticks_usec() - began) / 1000.0
 
 
@@ -245,8 +258,8 @@ func _search_ways(from: PackedVector2Array, to: Vector2) -> void:
 func _exit_tree() -> void:
 	if _search >= 0:
 		WorkerThreadPool.wait_for_task_completion(_search)
-	if rig:
-		rig.template.free()
+	for r: ZombieRig in _rigs.values():
+		r.template.free()
 
 
 func _spread_out() -> void:
@@ -315,12 +328,12 @@ func hit(info: Dictionary) -> Dictionary:
 		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
 		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)
 		if r.lost != Wounds.HEAD:
-			Sfx.play_at("zombie_death", info.position, 4.0, 0.1)
+			Sfx.play_at("zombie_death", info.position, 4.0, 0.1, z.voice())
 	return r
 
 
 func attack_started(z: Zombie) -> void:
-	Sfx.play_at("zombie_attack", z.global_position + Vector3.UP * 1.5, 5.0, 0.12)
+	Sfx.play_at("zombie_attack", z.global_position + Vector3.UP * 1.5, 5.0, 0.12, z.voice())
 
 
 func player_struck(damage: float, from: Vector3) -> void:
