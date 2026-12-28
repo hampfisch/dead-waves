@@ -4,7 +4,7 @@ extends Node3D
 
 signal hit(info: Dictionary)
 
-const MAX := 16
+const MAX := 64
 const MASK := 0b11
 
 var ballistics: Ballistics
@@ -34,10 +34,10 @@ func setup(b: Ballistics, w: Wind) -> void:
 	add_child(mi)
 
 
-func fire(origin: Vector3, look: Basis, damage: float, flight: Ballistics = ballistics) -> void:
+func fire(origin: Vector3, look: Basis, damage: float, flight: Ballistics = ballistics, pierce := 1) -> void:
 	if _live.size() >= MAX:
 		_live.pop_front()
-	_live.append({"pos": origin, "vel": flight.launch_velocity(look), "flight": flight, "t": 0.0, "from": origin, "damage": damage,
+	_live.append({"pos": origin, "vel": flight.launch_velocity(look), "flight": flight, "t": 0.0, "from": origin, "damage": damage, "pierce": pierce, "through": [],
 		"path": PackedVector3Array([origin])})
 
 
@@ -59,7 +59,7 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 		_query.to = next[0]
 		var r := space.intersect_ray(_query)
 		if horde:
-			var z := horde.sweep(b.pos, r.position if r else next[0])
+			var z := horde.sweep(b.pos, r.position if r else next[0], b.through)
 			if z:
 				r = z
 		if r:
@@ -69,6 +69,11 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 			r.damage = b.damage
 			r.time = b.t
 			hit.emit(r)
+			b.pierce -= 1
+			if r.collider is Zombie and b.pierce > 0:
+				b.through.append(r.collider)  # goes on from where it came out
+				b.pos = r.position
+				continue
 			return true
 		b.pos = next[0]
 		b.vel = next[1]

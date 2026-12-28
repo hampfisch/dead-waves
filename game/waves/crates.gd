@@ -81,7 +81,7 @@ func _spot(on_road: bool, old: PackedVector2Array) -> Vector2:
 		var d := p.distance_to(hill)
 		if d < float(_v("nearest")) or d > float(_v("farthest")) or _game.horde.paths.blocked(p.x, p.y) or Ground.normal(p.x, p.y).y < 0.9:
 			continue
-		var room := 1e9
+		var room := p.distance_to(Vector2(_game.box.home.x, _game.box.home.z)) + 25.0
 		for c in on_map():
 			room = minf(room, p.distance_to(Vector2(c.position.x, c.position.z)))
 		for o in old:

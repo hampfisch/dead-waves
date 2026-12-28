@@ -9,6 +9,7 @@ var wave := 0
 var clock := 0.0
 var plan := WavePlan.new(Data.waves)
 var score := Score.new(Data.score)
+var wallet := Wallet.new(Data.economy)
 var tested := false  ## debug keys were used, so this run sets no records
 var _queue := []
 var _rng := RandomNumberGenerator.new()
@@ -33,6 +34,7 @@ func setup(game: Game) -> void:
 		score = Score.new(Data.score, "user://test_best.cfg")  # tests never touch the real records
 	_game = game
 	game.horde.killed.connect(_on_killed)
+	game.horde.landed.connect(wallet.hit)
 
 
 func reset() -> void:
@@ -42,6 +44,7 @@ func reset() -> void:
 	_queue.clear()
 	_watch.clear()
 	score.reset()
+	wallet.reset()
 
 
 func begin() -> void:
@@ -78,7 +81,7 @@ func left() -> int:
 func _rest(seconds: float) -> void:
 	state = BREAK
 	clock = seconds
-	var s := _game.rifle.state
+	var s := _game.rifle.own_state()
 	_game.crates.restock(plan, wave + 1, s.magazine + s.reserve)
 
 

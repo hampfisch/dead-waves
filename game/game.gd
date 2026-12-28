@@ -28,6 +28,7 @@ var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 @onready var shimmer: MeshInstance3D = $Shimmer
 @onready var waves: WaveLoop = $Waves
 @onready var crates: Crates = $Crates
+var box := GunBox.new()
 
 
 ## Test runs are started with --window.
@@ -46,7 +47,7 @@ func _ready() -> void:
 	bullets.setup(Ballistics.new(Data.rifle), wind)
 	bullets.hit.connect(_on_hit)
 	rifle.fired.connect(func() -> void: effects.muzzle_blast(rifle.muzzle.global_transform if not rifle.scoped
-			else player.camera.global_transform.translated_local(Vector3(0, -0.12, -1.6))))
+			else player.camera.global_transform.translated_local(Vector3(0, -0.12, -1.6)), rifle.flash))
 	pistol.fired.connect(func() -> void: effects.muzzle_blast(pistol.muzzle.global_transform, 0.35))
 	rifle.scope_changed.connect(_on_scope_changed)
 	effects.setup(wind)
@@ -56,6 +57,8 @@ func _ready() -> void:
 	horde.struck_player.connect(_on_struck)
 	_road = $Desert/Road.get_meta("line")
 	player.on_road = func(at: Vector3) -> bool: return _road_distance(at) < 3.1
+	add_child(box)
+	box.setup(self)
 	crates.setup(self)
 	waves.setup(self)
 	hud.setup(self)
@@ -166,6 +169,7 @@ func restart() -> void:
 	horde.clear_all()
 	gore.clear_all()
 	crates.clear_all()
+	box.clear()
 	waves.reset()
 	player.revive()
 	player.place(spawn, 0.0)
@@ -183,10 +187,12 @@ func set_playing(on: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if playing and event.is_action_pressed("interact"):
+	if playing and event.is_action_pressed("buy_ammo"):
+		box.buy_ammo()
+	elif playing and event.is_action_pressed("interact") and not box.use():
 		var rounds := crates.take(player.global_position)
 		if rounds:
-			rifle.state.add_ammo(rounds)
+			rifle.own_state().add_ammo(rounds)
 			Sfx.play("ammo_pickup", -2.0)
 
 
@@ -268,9 +274,18 @@ func _warm_zombies(i: int) -> void:
 			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)), horde.types[n % horde.types.size()])
 	crates._place(crates._crates[0], Vector2(at.x, at.z), 10)
 	if i == 11:
-		weapons.switch(false)
+		weapons.switch(Weapons.OWN)
 	if i == 2:
-		weapons.switch(true)
+		weapons.switch(Weapons.SIDEARM)
+	if i >= 12 and i < 12 + BoxGuns.ids().size():  # each gun from the box, in hand and lying on it
+		rifle.hold(BoxGuns.ids()[i - 12])
+		rifle._aim = 0.0
+		rifle.aim_override = false
+		box._show(BoxGuns.ids()[i - 12])
+		box.global_position = at
+	elif i == 12 + BoxGuns.ids().size():
+		rifle.hold("")
+		box.position = box.home
 	pistol.pull_trigger()
 	for part in Wounds.PARTS:
 		var z: Zombie = horde._live.pick_random() if horde._live else null

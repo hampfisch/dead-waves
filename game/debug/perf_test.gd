@@ -9,6 +9,7 @@ var game: Game
 var running := false
 var scripted := false
 var wants_death := false
+var _focus_lost := 0
 var _crowd_size := 0
 var _seconds := 0.0
 var _t := 0.0
@@ -29,6 +30,11 @@ func _ready() -> void:
 	_label.visible = false
 	layer.add_child(_label)
 	add_child(layer)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focus_lost += 1
 
 
 func run_from_command_line() -> bool:
@@ -70,6 +76,16 @@ func run_from_command_line() -> bool:
 			return true
 		if arg == "--reusetest":
 			_reuse_test()
+			return true
+		if arg.begins_with("--trialtest="):
+			_trial_test(arg.get_slice("=", 1))
+			return true
+		if arg.begins_with("--trialspeed"):
+			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+			_trial_speed()
+			return true
+		if arg.begins_with("--boxtest="):
+			_box_test(arg.get_slice("=", 1))
 			return true
 		if arg == "--guntest":
 			_gun_test()
@@ -758,7 +774,7 @@ func _zombie_shots(folder: String) -> void:
 	r.aim_override = false
 	h.clear_all()
 	# pistol against a rush
-	game.weapons.switch(true)
+	game.weapons.switch(Weapons.SIDEARM)
 	for i in 60:
 		h.spawn_around(3.0 + i * 0.7, 6.0 + i * 0.9, 0.0, 0.7)
 	p.yaw = 0.0
@@ -998,7 +1014,7 @@ func _gun_test() -> void:
 	game.player.controls_on = true
 	game.waves.skip_to(8)
 	Engine.time_scale = 4.0
-	game.weapons.switch(true)
+	game.weapons.switch(Weapons.SIDEARM)
 	await _wait(1.0)
 	for i in 60:
 		for n in 3:
@@ -1113,6 +1129,10 @@ func _balance(who: String, start_seed: int) -> void:
 		var last := 0
 		var t := 0.0
 		var lowest := 1.0
+		var extra := {}  # the gun from the box, as this pretend player uses it
+		var bought := PackedStringArray()
+		var purse := PackedStringArray()
+		var shops := "--shops" in OS.get_cmdline_user_args()
 		while not p.health.is_dead() and w.wave < 25 and t < 2100.0:
 			await get_tree().process_frame
 			var d := get_process_delta_time()
@@ -1120,6 +1140,9 @@ func _balance(who: String, start_seed: int) -> void:
 			lowest = minf(lowest, p.health.share())
 			if w.wave != last:
 				log_.append("%d:%.0f%%" % [last, lowest * 100.0])
+				purse.append("%d:$%d" % [last, w.wallet.earned])
+				if shops:
+					extra = _shop(extra, bought, w.wave)
 				last = w.wave
 				lowest = 1.0
 				shots = 0
@@ -1137,6 +1160,17 @@ func _balance(who: String, start_seed: int) -> void:
 				continue
 			var gap := goal.flat().distance_to(h.target_flat())
 			var pistol := gap < 14.0
+			if extra and extra.left > 0 and gap < extra.reach:
+				reload = extra.gap
+				extra.left -= 1
+				extra.mag -= 1
+				if extra.mag <= 0:
+					extra.mag = extra.size
+					reload = extra.reload
+				if randf() < skill[1] * extra.aim * lerpf(1.0, 0.35, gap / extra.reach) * (0.65 if goal.type == "runner" else 1.0):
+					var where := Wounds.HEAD if randf() < skill[2] * extra.head else Wounds.TORSO
+					h.hit({"collider": goal, "part": where, "damage": extra.damage, "position": goal.part_position(where), "velocity": Vector3.FORWARD, "distance": gap})
+				continue
 			var chance: float = lerpf(skill[1], skill[1] * 0.35, clampf(gap / 350.0, 0.0, 1.0))
 			if goal.type == "runner" and not goal.wounds.crawling:
 				chance *= 0.65
@@ -1155,6 +1189,7 @@ func _balance(who: String, start_seed: int) -> void:
 				if goal.wounds.has(part):
 					h.hit({"collider": goal, "part": part, "damage": 26.0 if pistol else 100.0, "position": goal.part_position(part), "velocity": Vector3.FORWARD, "distance": gap})
 		print("%s: %s wave %d after %.0f min, score %s, lowest health per wave %s" % [skill[0], "died in" if p.health.is_dead() else "ALIVE at", w.wave, t / 60.0, Score.grouped(w.score.points), " ".join(log_)])
+		print("%s: earned by the end of each wave %s | bought %s | $%d left" % [skill[0], " ".join(purse), ", ".join(bought), w.wallet.money])
 	Sfx.quit_game()
 
 
@@ -1196,3 +1231,330 @@ func _world_shots(folder: String) -> void:
 			await get_tree().process_frame
 		await _save(folder, v[0])
 	Sfx.quit_game()
+
+
+## Every trial gun: size, parts, true rate of fire, reload, hits at range, sound level, and pictures.
+func _trial_test(folder: String) -> void:
+	DirAccess.make_dir_recursive_absolute(folder)
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	var p := game.player
+	var r := game.rifle
+	game.restart()
+	p.health.god = true
+	game.waves.clock = 1e6
+	AudioServer.set_bus_volume_db(0, 0.0)
+	var own := r.model
+	for id: String in BoxGuns.ids():
+		await _key(KEY_G, 0.05)
+		await _wait(0.6)
+		p.controls_on = true
+		p.yaw = -0.3
+		p.pitch = -0.06
+		expect.call(r.gun == id and game.weapons.slot == Weapons.BOX, "%s: G key puts it in hand" % id)
+		for lod in 2:
+			var m := BoxGuns.build(id, lod)
+			var box := _bounds(m)
+			var real: float = {"m40": 1.117, "m82": 1.448, "mg42": 1.22, "bar": 1.215, "uzi": 0.47}[id]
+			var textured := 0
+			var meshes := m.find_children("*", "MeshInstance3D", true, false).filter(func(x: Node) -> bool: return "hand" not in x.name)
+			for x: MeshInstance3D in meshes:
+				for i in x.mesh.get_surface_count():
+					var mat := x.mesh.surface_get_material(i) as BaseMaterial3D
+					textured += 1 if mat and (mat.albedo_texture or "glass" in mat.resource_name) else 0
+			expect.call(absf(box.size.z - real) < 0.05 and box.position.z < -0.2, "%s LOD%d: %.2f m long (real %.2f), muzzle forward, %d textured surfaces" % [id, lod, box.size.z, real, textured])
+			m.free()
+		await _frames(30)
+		await _save(folder, id + "_1hip")
+		# rate of fire, through the real mouse button
+		var shots := [0]
+		var count := func() -> void: shots[0] += 1
+		r.fired.connect(count)
+		var gap: float = r.state.bolt_time
+		var began := Time.get_ticks_usec()
+		var peak := -99.0
+		var bolt_moved := 0.0
+		var rest: Vector3 = r._bolt_rest.origin
+		var n: int = mini(r.state.magazine_size, 40 if r.action == "auto" else 4)
+		var cut := 0
+		if r.action == "auto":
+			_mouse(MOUSE_BUTTON_LEFT, true)
+		var last := began
+		while shots[0] < n and Time.get_ticks_usec() - began < 9e6:
+			if r.action != "auto" and r.state.can_fire():
+				_mouse(MOUSE_BUTTON_LEFT, true)
+				_mouse(MOUSE_BUTTON_LEFT, false)
+			var had: int = shots[0]
+			await get_tree().process_frame
+			if shots[0] > had:
+				last = Time.get_ticks_usec()
+				cut += 1 if Sfx._flat.all(func(v: AudioStreamPlayer) -> bool: return v.playing) else 0
+			peak = maxf(peak, maxf(AudioServer.get_bus_peak_volume_left_db(0, 0), AudioServer.get_bus_peak_volume_right_db(0, 0)))
+			bolt_moved = maxf(bolt_moved, r._bolt.position.distance_to(rest))
+			if shots[0] == 2 and had == 1:
+				await _save(folder, id + "_2fire")
+		if r.action == "auto":
+			if not Input.is_action_pressed("fire"):
+				print("      %s: the trigger was let go from outside the test, focus lost %d times" % [id, _focus_lost])
+			_mouse(MOUSE_BUTTON_LEFT, false)
+		var rate: float = (shots[0] - 1) / ((last - began) / 1e6)
+		expect.call(shots[0] >= n and rate > 0.85 / gap and rate < 1.15 / gap, "%s: %d shots at %.0f a minute (wanted %.0f)" % [id, shots[0], rate * 60, 60 / gap])
+		expect.call(bolt_moved > 0.02, "%s: bolt moves %.0f mm" % [id, bolt_moved * 1000])
+		expect.call(cut == 0, "%s: %d shots cut off an earlier sound" % [id, cut])
+		print("      %s: loudest moment %.1f dB (over 0 distorts)" % [id, peak])
+		r.fired.disconnect(count)
+		await _wait(gap + 0.1)
+		# reload
+		var before := r.state.magazine
+		await _key(KEY_R, 0.05)
+		await _wait(r.state.reload_time * 0.40)
+		var out := r._magazine.position.distance_to(r._mag_rest.origin)
+		await _save(folder, id + "_3reload")
+		await _wait(r.state.reload_time * 0.65 + 0.2)
+		expect.call(out > (0.05 if id == "m40" else 0.1) and r.state.magazine == r.state.magazine_size, "%s: reload %d to %d, magazine moved %.0f mm" % [id, before, r.state.magazine, out * 1000])
+		# aim, and hit a zombie
+		game.horde.frozen = true
+		var range_m := 60.0 if r.has_scope else 25.0
+		var ahead := Vector3(-sin(p.yaw), 0, -cos(p.yaw))
+		var at := p.global_position + ahead * range_m
+		var z := game.horde.spawn(Vector3(at.x, Ground.height(at.x, at.z), at.z), "shambler")
+		game.wind.frozen = true
+		r.aim_override = true
+		for f in 90:
+			_look_at(z.global_position + Vector3.UP * 1.1)
+			await get_tree().process_frame
+		expect.call(r.scoped == r.has_scope, "%s: aiming uses %s" % [id, "the scope" if r.has_scope else "its own sights"])
+		await _save(folder, id + "_4aim")
+		var need := 0
+		while z.alive() and need < 40 and r.state.magazine > 0:
+			_look_at(z.global_position + Vector3.UP * 1.1)
+			r.breath = 1.0
+			if r.state.can_fire() and r._recoil.length() < 0.004:
+				r.pull_trigger()
+				need += 1
+			await get_tree().process_frame
+		await _wait(0.4)
+		expect.call(not z.alive(), "%s: body shots kill a shambler at %.0f m (%d fired)" % [id, range_m, need])
+		game.horde.clear_all()
+		game.horde.frozen = false
+		r.aim_override = false
+		await _wait(0.4)
+	await _key(KEY_1, 0.05)
+	await _wait(1.4)
+	expect.call(r.gun == "" and r.model == own and r.state.magazine == 10, "1 brings our own rifle back, still loaded")
+	await _key(KEY_3, 0.05)
+	await _wait(1.4)
+	expect.call(r.gun == "uzi" and r.state.magazine < 32, "3 brings the box gun back with %d rounds, as it was left" % r.state.magazine)
+	# one Barrett round through three in a row
+	game.weapons.give("m82")
+	await _wait(1.4)
+	game.horde.frozen = true
+	var row := []
+	for k in 4:
+		var q := p.global_position + Vector3(-sin(p.yaw), 0, -cos(p.yaw)) * (14.0 + k * 1.5)
+		row.append(game.horde.spawn(Vector3(q.x, Ground.height(q.x, q.z), q.z), "shambler"))
+	await _frames(5)
+	var from: Vector3 = p.camera.global_position
+	var goal: Vector3 = row[3].global_position + Vector3.UP * 1.1
+	game.waves.wallet.reset()
+	game.bullets.fire(from, Basis.looking_at(goal - from), 250.0, r.flight, r.cfg.get_value("damage", "pierce"))
+	await _wait(0.4)
+	var down := row.filter(func(z: Zombie) -> bool: return not z.alive()).size()
+	expect.call(down == 3 and game.waves.wallet.money == 165, "one Barrett round goes through three zombies (%d) and pays $%d" % [down, game.waves.wallet.money])
+	game.horde.frozen = false
+	game.restart()
+	expect.call(r.gun == "" and r.model == own and game.weapons.box_gun == "", "a restart brings our own rifle back and drops the box gun")
+	print("TRIALTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
+	Sfx.quit_game(bad[0])
+
+
+func _bounds(root: Node3D) -> AABB:
+	var out := AABB()
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var t := Transform3D.IDENTITY
+		var n: Node = m
+		var skip := not m.visible
+		while n != root:
+			t = (n as Node3D).transform * t
+			skip = skip or "hand" in n.name or "leg" in n.name
+			n = n.get_parent()
+		if not skip:
+			out = t * m.get_aabb() if out.size == Vector3.ZERO else out.merge(t * m.get_aabb())
+	return out
+
+
+## Frame time with 60 zombies: each gun in hand, then firing, then ten guns lying around.
+func _trial_speed() -> void:
+	var h := game.horde
+	var r := game.rifle
+	for id: String in [""] + Array(BoxGuns.ids()):
+		game.restart()
+		game.player.health.god = true
+		game.player.pitch = -0.12
+		r.hold(id)
+		game.weapons.slot = Weapons.BOX if id else Weapons.OWN
+		game.weapons.box_gun = id
+		for i in 60:
+			h.spawn_around(lerpf(25.0, 90.0, i / 60.0), lerpf(26.0, 91.0, i / 60.0), 0.0, 0.5)
+		h.frozen = true
+		await _wait(0.8)
+		var held := await _time()
+		r.model.visible = false
+		var without := await _time()
+		r.model.visible = true
+		var firing := 0.0
+		if r.action == "auto":
+			r.state.unlimited = true
+			r.state.magazine = 9999
+			r.trigger_override = true
+			firing = await _time()
+			r.trigger_override = false
+		print("%-6s in hand %.2f ms | gun and hands cost %.2f | while firing %s" % [id if id else "ours", held, held - without, "%.2f" % firing if firing else "-"])
+	var lying := Node3D.new()
+	game.add_child(lying)
+	game.restart()
+	h.frozen = false
+	await _wait(0.8)
+	var bare := await _time()
+	for i in 10:
+		var g := BoxGuns.build(BoxGuns.ids()[i % 5], 1)
+		g.find_child("*_hands", true, false).free()
+		lying.add_child(g)
+		g.global_position = game.player.camera.to_global(Vector3(-2.0 + i * 0.45, -0.6, -3.0))
+	await _wait(0.5)
+	print("ten guns lying 3 m away cost %.2f ms" % (await _time() - bare))
+	Sfx.quit_game()
+
+
+## Earning and spending through the real keys: hits, kills, the box, taking the gun, refilling, running out of time.
+func _box_test(folder: String) -> void:
+	DirAccess.make_dir_recursive_absolute(folder)
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	var p := game.player
+	var w := game.waves.wallet
+	var b := game.box
+	game.restart()
+	p.health.god = true
+	game.waves.clock = 1e6
+	game.set_playing(true)
+	if folder.ends_with("speed"):  # what the smoke costs, from the hill and right beside it
+		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+		for near in 2:
+			if near:
+				var by := b.global_position + b.global_basis.z * 3.0
+				p.place(Vector3(by.x, Ground.height(by.x, by.z) + 0.1, by.z), 0.0)
+			await _frames(20)
+			_look_at(b._smoke.global_position + Vector3.UP * 3.0)
+			await _wait(11.0 if not near else 1.0)
+			var with_ := await _time()
+			b._smoke.visible = false
+			print("smoke %s costs %.2f ms of %.2f" % ["beside it" if near else "from the hill", with_ - await _time(), with_])
+			b._smoke.visible = true
+		Sfx.quit_game()
+		return
+	var hill := Vector2(game.spawn.x, game.spawn.z).distance_to(Vector2(b.home.x, b.home.z))
+	expect.call(hill > 40.0 and hill < 140.0, "the box is %.0f m from the hilltop" % hill)
+	var way := game.horde.paths.find(Vector2(game.spawn.x, game.spawn.z), Vector2(b.home.x, b.home.z))
+	expect.call(way.size() > 0, "it can be walked to")
+	_look_at(b.global_position + Vector3.UP * 3.0)
+	await _wait(9.0)
+	await _save(folder, "from_hill")
+	# money
+	game.horde.frozen = true
+	var z := game.horde.spawn(game.spawn + Vector3(0, 0, -15), "shambler")
+	game.horde.hit({"collider": z, "part": Wounds.TORSO, "damage": 100.0, "position": z.part_position(Wounds.TORSO), "velocity": Vector3.FORWARD})
+	expect.call(w.money == 5, "a hit pays $5 (%d)" % w.money)
+	game.horde.hit({"collider": z, "part": Wounds.TORSO, "damage": 100.0, "position": z.part_position(Wounds.TORSO), "velocity": Vector3.FORWARD})
+	expect.call(w.money == 60, "the killing hit pays $5 and $50 (%d)" % w.money)
+	game.horde.hit({"collider": z, "part": Wounds.TORSO, "damage": 100.0, "position": z.part_position(Wounds.TORSO), "velocity": Vector3.FORWARD})
+	expect.call(w.money == 60, "shooting a dead one pays nothing")
+	z = game.horde.spawn(game.spawn + Vector3(0, 0, -15), "shambler")
+	z.collapse()
+	await _wait(0.2)
+	expect.call(w.money == 60, "a zombie that dies on its own pays nothing")
+	await _key(KEY_E, 0.05)
+	expect.call(b.state == GunBox.CLOSED and w.money == 60, "E far from the box does nothing")
+	# at the box
+	var out := b.global_position + b.global_basis.z * 2.3
+	p.place(Vector3(out.x, Ground.height(out.x, out.z) + 0.1, out.z), 0.0)
+	await _frames(20)
+	_look_at(b.global_position + Vector3.UP * 0.9)
+	await _wait(0.5)
+	await _key(KEY_E, 0.05)
+	expect.call(b.state == GunBox.CLOSED and w.money == 60, "too poor: the box stays shut and takes nothing")
+	await _save(folder, "poor")
+	w.money = 1700
+	await _wait(1.4)
+	await _save(folder, "closed")
+	await _key(KEY_E, 0.05)
+	expect.call(b.state == GunBox.SPIN and w.money == 1200, "a spin costs $500 (left %d)" % w.money)
+	await _key(KEY_E, 0.05)
+	expect.call(w.money == 1200, "pressing again while it spins costs nothing")
+	await _wait(1.3)
+	await _save(folder, "spin")
+	await _wait(2.4)
+	expect.call(b.state == GunBox.OFFER and b._shown == b.result, "it settles on %s" % b.result)
+	await _save(folder, "offer")
+	var won := b.result
+	await _key(KEY_E, 0.05)
+	await _wait(1.5)
+	var full: int = game.rifle.cfg.get_value("ammo", "starting_rounds")
+	expect.call(game.weapons.box_gun == won and game.rifle.gun == won and game.rifle.state.magazine + game.rifle.state.reserve == full, "E takes it: %s in hand with %d rounds" % [won, full])
+	await _save(folder, "carrying")
+	# ammo
+	await _key(KEY_F, 0.05)
+	expect.call(w.money == 1200, "no charge for ammo when full")
+	game.rifle.state.magazine = 0
+	game.rifle.state.reserve = 1
+	var price := BoxGuns.refill_price(won)
+	await _key(KEY_F, 0.05)
+	expect.call(w.money == 1200 - price and game.rifle.state.magazine + game.rifle.state.reserve == full, "F refills it for $%d" % price)
+	# crates still feed our own rifle, even with a box gun in hand
+	var own: int = game.rifle.own_state().reserve
+	var c := game.crates._crates[0]
+	game.crates._place(c, Vector2(p.global_position.x, p.global_position.z) + Vector2(0.5, 60.0), 10)
+	p.place(c.global_position + Vector3(0, 0.6, 1.4), 0.0)
+	await _frames(10)
+	await _key(KEY_E, 0.05)
+	expect.call(game.rifle.own_state().reserve == own + 10 and game.rifle.state.reserve + game.rifle.state.magazine == full, "a crate feeds our own rifle, not the box gun")
+	# not taking it in time
+	p.place(Vector3(out.x, Ground.height(out.x, out.z) + 0.1, out.z), 0.0)
+	await _frames(10)
+	expect.call(w.spin_price() == 600, "the second spin costs $600")
+	w.money = 600
+	await _key(KEY_E, 0.05)
+	expect.call(b.result != won and w.money == 0, "the next spin is another gun (%s)" % b.result)
+	Engine.time_scale = 5.0
+	await _wait(15.0)
+	Engine.time_scale = 1.0
+	expect.call(b.state == GunBox.CLOSED and game.weapons.box_gun == won, "left too long: the box shuts, the old gun stays")
+	w.money = 900
+	game.restart()
+	expect.call(w.money == 0 and game.weapons.box_gun == "" and b.state == GunBox.CLOSED, "a new run starts with no money and no box gun")
+	print("BOXTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
+	Sfx.quit_game(bad[0])
+
+
+## What a pretend player buys between waves: a first gun, then ammo, then another spin when rich.
+func _shop(gun: Dictionary, bought: PackedStringArray, wave: int) -> Dictionary:
+	var purse := game.waves.wallet
+	var price := purse.spin_price()
+	if gun and gun.left < gun.all * 0.4 and purse.pay(BoxGuns.refill_price(gun.id)):
+		gun.left = gun.all
+		bought.append("%d:ammo" % wave)
+	if (gun.is_empty() or purse.money > price * 3 or gun.left < gun.all * 0.2) and purse.pay_spin():
+		var id := Wallet.draw(BoxGuns.weights(), gun.get("id", ""), game.box._rng)
+		var c := BoxGuns.numbers(id)
+		var auto: bool = c.get_value("handling", "action", "bolt") == "auto"
+		var all: int = c.get_value("ammo", "starting_rounds")
+		var size: int = c.get_value("ammo", "magazine_size")
+		bought.append("%d:%s" % [wave, id])
+		return {"id": id, "all": all, "left": all, "size": size, "mag": size, "damage": c.get_value("damage", "base"), "reload": float(c.get_value("handling", "reload_time")),
+			"gap": c.get_value("handling", "bolt_time") if auto else 2.0, "aim": 0.5 if auto else 1.0, "head": 0.3 if auto else 1.0,
+			"reach": {"uzi": 50.0, "bar": 110.0, "mg42": 100.0}.get(id, 350.0)}
+	return gun

@@ -25,7 +25,7 @@ func _ready() -> void:
 		if tail.is_valid_int():
 			key = key.trim_suffix("_" + tail)
 		_streams.get_or_add(key, []).append(load(DIR + file))
-	for i in 12:
+	for i in 24:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_flat.append(p)
@@ -37,6 +37,9 @@ func _ready() -> void:
 		add_child(p)
 		_spatial.append(p)
 	add_child(_loop)
+	var limiter := AudioEffectHardLimiter.new()  # many loud guns at once stay clean instead of distorting
+	limiter.ceiling_db = -0.5
+	AudioServer.add_bus_effect(0, limiter)
 
 
 ## 3D players must live in the same 3D world as the camera.
@@ -49,6 +52,10 @@ func attach(camera: Camera3D, world: Node3D) -> void:
 func play(key: String, volume_db := 0.0, vary := 0.0) -> void:
 	if _quitting:
 		return
+	for i in _flat.size():  # a silent one if there is any, so fast guns do not cut each other off
+		if not _flat[_next_flat].playing:
+			break
+		_next_flat = (_next_flat + 1) % _flat.size()
 	var p := _flat[_next_flat]
 	_next_flat = (_next_flat + 1) % _flat.size()
 	p.stream = _streams[key].pick_random()

@@ -3,6 +3,7 @@ extends Node3D
 ## Owns every zombie: spawning from the pool, steering, spacing, hits, dust and groans.
 
 signal struck_player(damage: float, from: Vector3)
+signal landed(killed: bool)  ## a bullet hit a living zombie
 signal killed(zombie: Zombie, head: bool, distance: float)
 
 var gore: Gore
@@ -302,11 +303,11 @@ func _tidy(_delta: float) -> void:
 
 
 ## First zombie a bullet from `a` to `b` meets: {collider, part, position, normal}, or {}.
-func sweep(a: Vector3, b: Vector3) -> Dictionary:
+func sweep(a: Vector3, b: Vector3, skip := []) -> Dictionary:
 	var best := []
 	var who: Zombie = null
 	for z in _live:
-		if not z.alive():
+		if not z.alive() or z in skip:
 			continue
 		var c := z.global_position + Vector3(0, 0.9, 0)
 		if Geometry3D.get_closest_point_to_segment(c, a, b).distance_squared_to(c) > 2.6:
@@ -322,8 +323,11 @@ func sweep(a: Vector3, b: Vector3) -> Dictionary:
 
 func hit(info: Dictionary) -> Dictionary:
 	var z: Zombie = info.collider
+	var living := z.alive()
 	var r := z.take_hit(info.part, info.damage, info.position, info.velocity.normalized())
 	Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
+	if living:
+		landed.emit(r.killed)
 	if r.killed:
 		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
 		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)

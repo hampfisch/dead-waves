@@ -11,6 +11,7 @@ var phase := READY
 var phase_time := 0.0
 var bolt_time: float
 var reload_time: float
+var _late := 0.0  ## how far past the end of the last shot we are, so fast guns keep their true rate
 var unlimited := false  ## spare ammo never runs out
 
 
@@ -33,7 +34,8 @@ func fire() -> bool:
 		return false
 	magazine -= 1
 	phase = BOLTING
-	phase_time = 0.0
+	phase_time = _late
+	_late = 0.0
 	return true
 
 
@@ -58,12 +60,15 @@ func add_ammo(rounds: int) -> void:
 
 ## Returns the phase that just finished, or READY if none did.
 func advance(delta: float) -> int:
+	_late = 0.0
 	if phase == READY:
 		return READY
 	phase_time += delta
 	if phase_time < (bolt_time if phase == BOLTING else reload_time):
 		return READY
 	var done := phase
+	if done == BOLTING:
+		_late = minf(phase_time - bolt_time, bolt_time)
 	if done == RELOADING:
 		var moved := magazine_size - magazine
 		if not unlimited:

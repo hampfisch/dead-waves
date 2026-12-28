@@ -104,6 +104,13 @@ func _build_menu() -> void:
 		_hide_menu()
 		perf.start(1200.0, false))
 	_button("Quit", func() -> void: Sfx.quit_game())
+	var credits := Label.new()  # the licences of these two recordings ask for credit inside the game
+	credits.name = "Credits"
+	credits.text = "Uzi sound: Beeld en Geluid, CC BY-SA 3.0, edited.   Barrett sound: SoundBible.com, CC BY 3.0, edited."
+	credits.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	credits.add_theme_font_size_override("font_size", 12)
+	credits.modulate.a = 0.6
+	_menu.add_child(credits)
 
 
 func _button(text: String, action: Callable) -> Button:
@@ -201,5 +208,5 @@ func _input(event: InputEvent) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		Sfx.quit_game()
-	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and game and game.playing and not perf.scripted:
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and game and game.playing and not perf.scripted and not Game.is_test():
 		_show_menu(false)

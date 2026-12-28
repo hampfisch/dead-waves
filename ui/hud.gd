@@ -40,9 +40,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		game.bullets.toggle_paths()
 	elif event.is_action_pressed("debug_freeze_wind"):
 		game.wind.frozen = not game.wind.frozen
+	elif event.is_action_pressed("debug_box_gun"):
+		game.waves.tested = true
+		var all := BoxGuns.ids()
+		game.weapons.give(all[(all.find(game.weapons.box_gun) + 1) % all.size()])
+	elif event.is_action_pressed("debug_money"):
+		game.waves.tested = true
+		game.waves.wallet.money += 1000
 	elif event.is_action_pressed("debug_refill_ammo"):
 		game.waves.tested = true
-		game.rifle.reset()
+		game.weapons.reset()
 	elif event.is_action_pressed("debug_god_mode"):
 		game.waves.tested = true
 		game.player.health.god = not game.player.health.god
@@ -60,6 +67,9 @@ func _unhandled_input(event: InputEvent) -> void:
 func _process(delta: float) -> void:
 	var s := game.weapons.current()
 	$Ammo.text = "%d / %s" % [s.magazine, "∞" if s.unlimited else str(s.reserve)]
+	if game.weapons.slot == Weapons.BOX and game.rifle.gun:
+		$Ammo.text = "%s   %s" % [BoxGuns.title(game.rifle.gun), $Ammo.text]
+	$Money.text = "$%s" % Score.grouped(game.waves.wallet.money)
 	var w := game.waves
 	$Wave.text = "WAVE %d" % w.shown()
 	$Break.visible = w.state == WaveLoop.BREAK

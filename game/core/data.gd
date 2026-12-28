@@ -10,6 +10,7 @@ var controls := _load("controls")
 var graphics := _load("graphics")
 var waves := _load("waves")
 var score := _load("score")
+var economy := _load("economy")
 
 
 func _load(file: String) -> ConfigFile:
