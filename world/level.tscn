@@ -9,6 +9,8 @@
 [ext_resource type="Texture2D" path="res://assets/hdri/qwantani_noon_puresky.hdr" id="8"]
 [ext_resource type="Script" path="res://game/world/range.gd" id="9"]
 [ext_resource type="Shader" path="res://world/shaders/shimmer.gdshader" id="10"]
+[ext_resource type="Script" path="res://game/world/gore.gd" id="11"]
+[ext_resource type="Script" path="res://game/zombies/horde.gd" id="12"]
 
 [sub_resource type="ShaderMaterial" id="skymat"]
 shader = ExtResource("7")
@@ -78,7 +80,7 @@ light_energy = 3.7
 light_angular_distance = 0.0
 shadow_enabled = true
 shadow_bias = 0.04
-shadow_normal_bias = 1.2
+shadow_normal_bias = 1.8
 
 [node name="Desert" parent="." instance=ExtResource("2")]
 
@@ -90,6 +92,12 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 40, -11)
 
 [node name="Effects" type="Node3D" parent="."]
 script = ExtResource("4")
+
+[node name="Gore" type="Node3D" parent="."]
+script = ExtResource("11")
+
+[node name="Horde" type="Node3D" parent="."]
+script = ExtResource("12")
 
 [node name="Bullets" type="Node3D" parent="."]
 script = ExtResource("5")

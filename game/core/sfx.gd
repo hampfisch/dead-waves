@@ -12,6 +12,7 @@ var _next_flat := 0
 var _next_spatial := 0
 var _delayed: Array[Dictionary] = []
 var _loop := AudioStreamPlayer.new()
+var _quitting := false
 var listener: Camera3D  ## the player's camera; also where 3D sounds are placed
 
 
@@ -46,6 +47,8 @@ func attach(camera: Camera3D, world: Node3D) -> void:
 
 
 func play(key: String, volume_db := 0.0, vary := 0.0) -> void:
+	if _quitting:
+		return
 	var p := _flat[_next_flat]
 	_next_flat = (_next_flat + 1) % _flat.size()
 	p.stream = _streams[key].pick_random()
@@ -72,6 +75,7 @@ func loop(key: String, volume_db: float) -> void:
 
 ## Silence everything and let the audio thread let go, then quit without leftovers.
 func quit_game(code := 0) -> void:
+	_quitting = true
 	set_process(false)
 	_delayed.clear()
 	for p in _flat:

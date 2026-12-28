@@ -11,6 +11,9 @@ var view_offset := Vector2.ZERO  ## extra look angle from recoil and sway, set b
 var look_scale := 1.0  ## mouse slows down while zoomed, set by the rifle
 var aiming := false
 var controls_on := false
+var health := Health.new(Data.player)
+var down := 0.0  ## 1 = fallen over dead
+var horde: Horde
 var speed_share := 0.0  ## 0 still, 1 walking pace or faster
 var _height := 1.8
 var _from := Vector3.ZERO
@@ -19,6 +22,7 @@ var _bob := 0.0
 var _step := 0.0
 var _landing := 0.0
 var _fall := 0.0
+var _flinch := Vector2.ZERO
 
 @onready var camera: Camera3D = $Camera
 @onready var _shape: CollisionShape3D = $Shape
@@ -44,6 +48,24 @@ func place(at: Vector3, facing: float) -> void:
 	_to = at
 	yaw = facing
 	pitch = 0.0
+
+
+func revive() -> void:
+	var god := health.god
+	health = Health.new(Data.player)
+	health.god = god
+	down = 0.0
+	stance = Stance.STAND
+	_flinch = Vector2.ZERO
+
+
+## Returns true if this hit killed the player.
+func hurt(damage: float, from: Vector3) -> bool:
+	var fatal := health.hurt(damage)
+	var side := (from - global_position).normalized().dot(camera.global_basis.x)
+	_flinch += Vector2(side * 0.05, -0.045)
+	Sfx.play("player_hurt", -2.0, 0.08)
+	return fatal
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -110,6 +132,10 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= g * delta
 		_fall = velocity.y
 	move_and_slide()
+	if horde and not health.is_dead():
+		var out := horde.shove(global_position)
+		if out != Vector3.ZERO:
+			move_and_collide(out)
 
 	var ground_speed := Vector2(get_real_velocity().x, get_real_velocity().z).length()
 	speed_share = clampf(ground_speed / _v("speed", "walk"), 0.0, 1.0)
@@ -125,9 +151,15 @@ func _physics_process(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	health.advance(delta)
+	if health.is_dead():
+		down = move_toward(down, 1.0, delta / 0.9)
+	_flinch *= exp(-delta * 7.0)
 	_landing = move_toward(_landing, 0.0, delta * 0.7)
 	var bob := _v("view", "head_bob") * speed_share * (0.25 if aiming else 1.0)
-	var look := Basis.from_euler(Vector3(clampf(pitch + view_offset.y, -1.55, 1.55), yaw + view_offset.x, sin(_bob) * bob * 0.12))
+	var fallen := down * down
+	var look := Basis.from_euler(Vector3(clampf(pitch + view_offset.y + _flinch.y, -1.55, 1.55), yaw + view_offset.x, sin(_bob) * bob * 0.12 + _flinch.x + fallen * 1.2))
 	var eye := _from.lerp(_to, Engine.get_physics_interpolation_fraction())
 	eye += look.x * sin(_bob) * bob * 0.6 + Vector3.UP * (-absf(cos(_bob)) * bob - _landing)
+	eye.y = lerpf(eye.y, minf(eye.y, global_position.y + 0.22), fallen)
 	camera.global_transform = Transform3D(look, eye)

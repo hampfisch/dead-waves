@@ -20,3 +20,7 @@ static func height(x: float, z: float) -> float:
 	var b := fz - j
 	var o := j * N + i
 	return lerpf(lerpf(_heights[o], _heights[o + 1], a), lerpf(_heights[o + N], _heights[o + N + 1], a), b)
+
+
+static func normal(x: float, z: float) -> Vector3:
+	return Vector3(height(x - 0.6, z) - height(x + 0.6, z), 1.2, height(x, z - 0.6) - height(x, z + 0.6)).normalized()

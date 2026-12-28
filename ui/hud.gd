@@ -7,6 +7,9 @@ var _debug_on := false
 var _worst := 0.0
 var _clock := 0.0
 
+var _hurt := 0.0
+
+@onready var _edge: ShaderMaterial = $RedEdge.material
 @onready var scope: ScopeView = $Scope
 
 
@@ -20,6 +23,10 @@ func hit_marker(head: bool) -> void:
 	Sfx.play("hit_marker_head" if head else "hit_marker", -4.0)
 
 
+func hurt_flash() -> void:
+	_hurt = 1.0
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("debug_fps"):
 		_debug_on = not _debug_on
@@ -31,20 +38,33 @@ func _unhandled_input(event: InputEvent) -> void:
 		game.wind.frozen = not game.wind.frozen
 	elif event.is_action_pressed("debug_refill_ammo"):
 		game.rifle.reset()
+	elif event.is_action_pressed("debug_god_mode"):
+		game.player.health.god = not game.player.health.god
+	elif event.is_action_pressed("debug_spawn_shambler"):
+		game.horde.spawn_around(12.0, 25.0, game.player.yaw, 0.3)
+	elif event.is_action_pressed("debug_spawn_horde"):
+		for i in int(Data.zombies.get_value("test", "horde")):
+			game.horde.spawn_around(20.0, 130.0)
 
 
 func _process(delta: float) -> void:
-	var s := game.rifle.state
-	$Ammo.text = "%d / %d" % [s.magazine, s.reserve]
+	var s := game.weapons.current()
+	$Ammo.text = "%d / %s" % [s.magazine, "∞" if s.unlimited else str(s.reserve)]
+	_hurt = move_toward(_hurt, 0.0, delta * 2.5)
+	var starts: float = Data.player.get_value("health", "red_edge_below")
+	var low := clampf(1.0 - game.player.health.share() / starts, 0.0, 1.0)
+	_edge.set_shader_parameter("amount", clampf(low + _hurt * 0.35, 0.0, 1.0))
+	$RedEdge.visible = low > 0.0 or _hurt > 0.0
+	$God.visible = game.player.health.god
 	_worst = maxf(_worst, delta)
 	_clock += delta
 	if _debug_on and _clock > 0.5:
 		var vp := game.get_viewport().get_viewport_rid()
-		$Debug.text = "%d fps   worst %.1f ms   CPU %.1f ms\n%d draw calls   %.1f M triangles   %d MB video memory\nwind %s" % [
+		$Debug.text = "%d fps   worst %.1f ms   CPU %.1f ms\n%d draw calls   %.1f M triangles   %d MB video memory\nwind %s   %d zombies" % [
 			Engine.get_frames_per_second(), _worst * 1000.0,
 			RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu(),
 			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
 			Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6,
-			Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, "frozen" if game.wind.frozen else "changing"]
+			Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0, "frozen" if game.wind.frozen else "changing", game.horde.alive_count()]
 		_worst = 0.0
 		_clock = 0.0

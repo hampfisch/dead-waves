@@ -6,6 +6,9 @@ const LEVEL := "res://world/level.tscn"
 var game: Game
 var perf: PerfTest
 var _started := false
+var _died := false
+var _heading: Label
+var _play_button: Button
 
 @onready var _view: SubViewport = $View
 var _t0 := Time.get_ticks_msec()
@@ -34,6 +37,7 @@ func _ready() -> void:
 	game.hud = preload("res://ui/hud.tscn").instantiate()
 	add_child(game.hud)
 	_view.add_child(game)
+	game.player_died.connect(_on_died)
 	await game.warm_up(func(p: float) -> void: _bar.value = 0.65 + p * 0.35)
 	print("LOADED in %.1f s" % ((Time.get_ticks_msec() - _t0) / 1000.0))
 	$Layer/Loading.visible = false
@@ -65,8 +69,9 @@ func _build_menu() -> void:
 	title.text = ProjectSettings.get_setting("application/config/name")
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title.add_theme_font_size_override("font_size", 40)
+	_heading = title
 	_menu.add_child(title)
-	_button("Play", _play)
+	_play_button = _button("Play", _play)
 	_button("Restart", func() -> void:
 		game.restart()
 		_play())
@@ -94,11 +99,12 @@ func _build_menu() -> void:
 	_button("Quit", func() -> void: Sfx.quit_game())
 
 
-func _button(text: String, action: Callable) -> void:
+func _button(text: String, action: Callable) -> Button:
 	var b := Button.new()
 	b.text = text
 	b.pressed.connect(action)
 	_menu.add_child(b)
+	return b
 
 
 func _slider(text: String, lo: float, hi: float, key: String) -> void:
@@ -124,6 +130,8 @@ func _slider(text: String, lo: float, hi: float, key: String) -> void:
 func _show_menu(title: bool) -> void:
 	_menu.visible = true
 	_back.visible = true
+	_heading.text = "You died" if _died else ProjectSettings.get_setting("application/config/name")
+	_play_button.visible = not _died
 	_back.color.a = 0.45 if not title else 0.35
 	game.set_playing(false)
 	get_tree().paused = not title
@@ -135,8 +143,21 @@ func _hide_menu() -> void:
 	get_tree().paused = false
 
 
+## Let the fall play out, then offer a restart. The level stays loaded.
+func _on_died() -> void:
+	if perf.running or (perf.scripted and not perf.wants_death):
+		return
+	_died = true
+	await get_tree().create_timer(1.8).timeout
+	if _died:
+		_show_menu(false)
+		get_tree().paused = false
+
+
 func _play() -> void:
 	_started = true
+	_died = false
+	game.horde.wanted = Data.zombies.get_value("test", "alive")
 	_hide_menu()
 	game.set_playing(true)
 
@@ -147,6 +168,8 @@ func _input(event: InputEvent) -> void:
 	if perf and perf.running:
 		perf.finish()
 		_show_menu(true)
+	elif _died:
+		return
 	elif _menu.visible and _started:
 		_play()
 	elif not _menu.visible:

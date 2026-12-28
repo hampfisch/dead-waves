@@ -9,4 +9,4 @@
 | Open Sans, built into Godot | all text | [Godot Engine](https://godotengine.org/license) | see Godot's third-party notices |
 | Godot Engine 4.7.2 | engine | [godotengine.org](https://godotengine.org/license) | MIT |
 
-Made for this project: all sounds (synthesised stand-ins), the rifle and target stand-ins.
+Made for this project: all sounds (synthesised stand-ins), the rifle, pistol, target and zombie stand-ins, including the zombie animations.

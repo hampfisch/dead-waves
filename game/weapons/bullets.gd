@@ -9,6 +9,7 @@ const MASK := 0b11
 
 var ballistics: Ballistics
 var wind: Wind
+var horde: Horde
 var show_paths := false
 var _live: Array[Dictionary] = []
 var _query := PhysicsRayQueryParameters3D.new()
@@ -33,10 +34,10 @@ func setup(b: Ballistics, w: Wind) -> void:
 	add_child(mi)
 
 
-func fire(origin: Vector3, look: Basis, damage: float) -> void:
+func fire(origin: Vector3, look: Basis, damage: float, flight: Ballistics = ballistics) -> void:
 	if _live.size() >= MAX:
 		_live.pop_front()
-	_live.append({"pos": origin, "vel": ballistics.launch_velocity(look), "t": 0.0, "from": origin, "damage": damage,
+	_live.append({"pos": origin, "vel": flight.launch_velocity(look), "flight": flight, "t": 0.0, "from": origin, "damage": damage,
 		"path": PackedVector3Array([origin])})
 
 
@@ -49,13 +50,18 @@ func _physics_process(delta: float) -> void:
 
 
 func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool:
-	var steps := ceili(delta / ballistics.step)
+	var flight: Ballistics = b.flight
+	var steps := ceili(delta / flight.step)
 	var dt := delta / steps
 	for s in steps:
-		var next := ballistics.advance(b.pos, b.vel, wind.velocity, dt)
+		var next := flight.advance(b.pos, b.vel, wind.velocity, dt)
 		_query.from = b.pos
 		_query.to = next[0]
 		var r := space.intersect_ray(_query)
+		if horde:
+			var z := horde.sweep(b.pos, r.position if r else next[0])
+			if z:
+				r = z
 		if r:
 			b.path.append(r.position)
 			r.velocity = b.vel
@@ -68,7 +74,7 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 		b.vel = next[1]
 		b.t += dt
 		b.path.append(b.pos)
-	return b.t > ballistics.max_time
+	return b.t > flight.max_time
 
 
 func clear_all() -> void:

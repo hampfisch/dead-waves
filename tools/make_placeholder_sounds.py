@@ -51,3 +51,21 @@ for lo, hi, r, s in ((70, 260, .13, 0), (220, 700, .21, 2), (600, 1700, .33, 4))
     m = .55 + .45 * np.sin(2 * np.pi * np.round(r * d) / d * t(d) + s) * np.sin(2 * np.pi * 2 / d * t(d) + s); w += norm(band(n, lo, hi)) * m * (240 / lo)**.35
 save("wind_loop", w, .5, .0001)
 print("SOUNDS", len(os.listdir(OUT)))
+# ---- milestone 2: pistol, zombies, player
+d = 1.6; x = np.zeros(int(SR * d)); put(x, norm(noise(.02)) * np.exp(-t(.02) * 260), 0, 1.1); put(x, norm(band(noise(.3), 160, 3800)) * np.exp(-t(.3) * 30), .001, 1.3); put(x, np.sin(2 * np.pi * 95 * t(.2)) * np.exp(-t(.2) * 24), .001, .7); x = np.tanh(x * 2)
+save("pistol_shot", x + norm(band(noise(d), 90, 1300)) * np.exp(-t(d) * 4.5) * np.minimum(1, t(d) * 30) * .13, .8, .3)
+a = np.zeros(int(SR * .3)); put(a, click(1500), 0); put(a, click(1050), .09, 1.3); save("slide", a, .45)
+def voice(d, f0, wob, rough, forms, seed):  # buzzy source through a few throat resonances
+    r = np.random.default_rng(seed); n = int(SR * d); w = np.interp(np.arange(n), np.linspace(0, n, 12), r.uniform(-1, 1, 12))
+    f = f0(np.linspace(0, 1, n)) * (1 + wob * w); ph = 2 * np.pi * np.cumsum(f) / SR; src = np.sign(np.sin(ph)) * .4 + np.sin(ph) + rough * r.standard_normal(n) * (.5 + .5 * np.sin(ph * .5))
+    return norm(sum(g * norm(band(band(src, lo, hi), lo, hi)) for lo, hi, g in forms))
+for i in range(5):
+    d_ = 1.3 + .25 * i; k = np.linspace(0, 1, int(SR * d_)); save(f"zombie_groan_{i+1}", voice(d_, lambda u: 72 + 9 * i + 22 * np.sin(np.pi * u) - 14 * u, .10, .9, ((180, 420, 1), (500, 900, .7), (1300, 2300, .22)), 10 + i) * np.minimum(1, k * 6) * (1 - k)**.6, .7, .1)
+for i in range(3):
+    d_ = .75; k = np.linspace(0, 1, int(SR * d_)); save(f"zombie_attack_{i+1}", voice(d_, lambda u: 110 + 14 * i + 90 * np.exp(-((u - .35) / .25)**2), .14, 1.6, ((250, 600, 1), (800, 1500, .9), (2000, 3400, .4)), 30 + i) * np.minimum(1, k * 9) * (1 - k)**.8, .8, .05)
+    d_ = 1.0; k = np.linspace(0, 1, int(SR * d_)); save(f"zombie_death_{i+1}", voice(d_, lambda u: 120 + 10 * i - 70 * u, .12, 1.3, ((200, 500, 1), (600, 1100, .7)), 50 + i) * np.minimum(1, k * 20) * (1 - k)**1.4, .7, .1)
+    a = np.zeros(int(SR * .35)); put(a, norm(band(noise(.3), 90, 800)) * np.exp(-t(.3) * 24), 0); put(a, norm(band(noise(.2), 900, 4200)) * np.exp(-t(.2) * 34) * (.5 + .5 * np.sin(2 * np.pi * 43 * t(.2))), .012, .5); save(f"flesh_hit_{i+1}", a, .8)
+    a = np.zeros(int(SR * .7)); put(a, norm(band(noise(.4), 70, 700)) * np.exp(-t(.4) * 15), 0, 1.2); put(a, click(900 + 200 * i, .03), 0, .5); put(a, norm(band(noise(.6), 1200, 5200)) * np.exp(-t(.6) * 9) * np.abs(np.sin(2 * np.pi * (31 + 5 * i) * t(.6)))**3, .02, .6); save(f"head_burst_{i+1}", a, .9)
+    a = np.zeros(int(SR * .45)); put(a, norm(band(noise(.2), 60, 500)) * np.exp(-t(.2) * 26), 0, 1.2); k = np.linspace(0, 1, int(SR * .4)); put(a, voice(.4, lambda u: 150 + 12 * i - 50 * u, .06, .5, ((350, 750, 1), (1000, 1700, .5)), 70 + i) * np.minimum(1, k * 25) * (1 - k)**1.5, .03, .7); save(f"player_hurt_{i+1}", a, .7)
+d_ = 1.6; k = np.linspace(0, 1, int(SR * d_)); a = voice(d_, lambda u: 140 - 70 * u, .06, .8, ((300, 700, 1), (900, 1500, .4)), 90) * np.minimum(1, k * 20) * (1 - k)**1.6; put(a, norm(band(noise(.4), 50, 400)) * np.exp(-t(.4) * 14), .75, .9); save("player_death", a, .7, .2)
+print("SOUNDS", len(os.listdir(OUT)))

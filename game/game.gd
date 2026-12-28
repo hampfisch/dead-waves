@@ -3,6 +3,7 @@ extends Node3D
 ## Runs one play session: wires the parts together, warms everything up, handles pause and restart.
 
 signal resumed
+signal player_died
 
 const SUN_AZIMUTH := 130.0
 const SUN_ELEVATION := 49.8
@@ -13,9 +14,13 @@ var spawn := Vector3.ZERO
 var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 
 @onready var player: Player = $Player
-@onready var rifle: Rifle = $Player/Camera/Rifle
+@onready var weapons: Weapons = $Player/Camera/Weapons
+@onready var rifle: Rifle = $Player/Camera/Weapons/Rifle
+@onready var pistol: Pistol = $Player/Camera/Weapons/Pistol
 @onready var bullets: Bullets = $Bullets
 @onready var effects: Effects = $Effects
+@onready var gore: Gore = $Gore
+@onready var horde: Horde = $Horde
 @onready var sun: DirectionalLight3D = $Sun
 @onready var environment: Environment = $Environment.environment
 @onready var shimmer: MeshInstance3D = $Shimmer
@@ -29,14 +34,18 @@ func _ready() -> void:
 	Ground.setup($Desert/GroundBody.get_child(0).shape)
 	spawn = Vector3(0, Ground.height(0, -11) + 0.05, -11)
 	player.place(spawn, 0.0)
-	rifle.player = player
-	rifle.bullets = bullets
+	weapons.setup(player, bullets)
 	bullets.setup(Ballistics.new(Data.rifle), wind)
 	bullets.hit.connect(_on_hit)
 	rifle.fired.connect(func() -> void: effects.muzzle_blast(rifle.muzzle.global_transform if not rifle.scoped
 			else player.camera.global_transform.translated_local(Vector3(0, -0.12, -1.6))))
+	pistol.fired.connect(func() -> void: effects.muzzle_blast(pistol.muzzle.global_transform, 0.35))
 	rifle.scope_changed.connect(_on_scope_changed)
 	effects.setup(wind)
+	horde.setup(self)
+	bullets.horde = horde
+	player.horde = horde
+	horde.struck_player.connect(_on_struck)
 	hud.setup(self)
 	Settings.changed.connect(_apply_quality)
 	_apply_quality()
@@ -77,6 +86,10 @@ func _process(delta: float) -> void:
 
 
 func _on_hit(info: Dictionary) -> void:
+	if info.collider is Zombie:
+		hud.hit_marker(info.part == Wounds.HEAD)
+		horde.hit(info)
+		return
 	var target: Node = info.collider
 	while target and not target is RangeTarget:
 		target = target.get_parent()
@@ -92,11 +105,24 @@ func _on_hit(info: Dictionary) -> void:
 		Sfx.play_at("rock_hit" if rock else "sand_hit", info.position, 4.0)
 
 
+func _on_struck(damage: float, from: Vector3) -> void:
+	if player.health.is_dead():
+		return
+	hud.hurt_flash()
+	if player.hurt(damage, from):
+		player.controls_on = false
+		playing = false
+		Sfx.play("player_death")
+		player_died.emit()
+
+
 func restart() -> void:
 	bullets.clear_all()
-	player.stance = Player.Stance.STAND
+	horde.clear_all()
+	gore.clear_all()
+	player.revive()
 	player.place(spawn, 0.0)
-	rifle.reset()
+	weapons.reset()
 
 
 func set_playing(on: bool) -> void:
@@ -113,6 +139,9 @@ func _pick_preset() -> void:
 	var best := "low"
 	player.yaw = 0.0
 	player.pitch = -0.1
+	horde.clear_all()
+	for i in int(Data.zombies.get_value("test", "horde")):
+		horde.spawn_around(8.0 + i, 10.0 + i, 0.0, 0.5)
 	var vsync := DisplayServer.window_get_vsync_mode()
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	for p: String in Settings.PRESETS:
@@ -140,11 +169,10 @@ func warm_up(report: Callable) -> void:
 	await get_tree().physics_frame
 	await get_tree().physics_frame
 	shooting_range.build(spawn + Vector3.UP * 1.68)
-	for t in shooting_range.moving:
-		effects.add_trail(t)
 	var steps := 24
 	var db := AudioServer.get_bus_volume_db(0)
 	AudioServer.set_bus_volume_db(0, -80.0)
+	player.health.god = true
 	for i in steps:
 		player.yaw = TAU * i / 8.0
 		player.pitch = -0.25 if i % 2 else 0.0
@@ -158,6 +186,7 @@ func warm_up(report: Callable) -> void:
 			effects.mark(at, Vector3.UP, self)
 			effects.muzzle_blast(player.camera.global_transform)
 			hud.hit_marker(i % 8 == 0)
+		_warm_zombies(i)
 		for f in 3:
 			await get_tree().process_frame
 		report.call(float(i + 1) / steps)
@@ -166,7 +195,26 @@ func warm_up(report: Callable) -> void:
 	if Settings.needs_test:
 		await _pick_preset()
 	rifle.zoom_index = Data.rifle.get_value("scope", "starting_zoom")
+	player.health.god = false
 	restart()
 	for f in 20:
 		await get_tree().process_frame
 	AudioServer.set_bus_volume_db(0, db)
+
+
+## Shows every zombie, wound, gib and gun state once.
+func _warm_zombies(i: int) -> void:
+	var ahead := -player.camera.global_basis.z
+	var at := player.global_position + Vector3(ahead.x, 0, ahead.z).normalized() * 7.0
+	if i < 12:
+		for n in 5:
+			horde.spawn(at + Vector3(randf_range(-4, 4), 0, randf_range(-4, 4)))
+	if i == 11:
+		weapons.switch(false)
+	if i == 2:
+		weapons.switch(true)
+	pistol.pull_trigger()
+	for part in Wounds.PARTS:
+		var z: Zombie = horde._live.pick_random() if horde._live else null
+		if z and z.alive():
+			horde.hit({"collider": z, "part": part, "damage": 100.0, "position": z.part_position(part), "velocity": ahead})

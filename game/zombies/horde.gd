@@ -1,0 +1,278 @@
+class_name Horde
+extends Node3D
+## Owns every zombie: spawning from the pool, steering, spacing, hits, dust and groans.
+
+signal struck_player(damage: float, from: Vector3)
+
+var gore: Gore
+var paths: Paths
+var rig: ZombieRig
+var wanted := 0  ## milestone 2 test: keep this many alive
+var kills := 0
+var cost_ms := 0.0  ## time spent in the last frame, for the speed tests
+var frozen := false
+var _all: Array[Zombie] = []
+var _live: Array[Zombie] = []  ## alive or falling
+var _dead: Array[Zombie] = []
+var _turn := 0
+var _search := -1  ## running background task
+var _asked: Array[Zombie] = []
+var _asked_life: PackedInt32Array = []
+var _ways: Array[PackedVector2Array] = []
+var _tick := 0
+var _groan := 0.0
+var _refill := 0.0
+var _dust: GPUParticles3D
+var _game: Game
+var _far: float
+
+
+func setup(game: Game) -> void:
+	_game = game
+	gore = game.gore
+	paths = Paths.new(load("res://world/terrain/walk_grid.res"))
+	rig = ZombieRig.new(Data.zombies.get_value("shambler", "model"))
+	var grain := NoiseTexture2D.new()
+	grain.seamless = true
+	grain.generate_mipmaps = true
+	grain.noise = FastNoiseLite.new()
+	(grain.noise as FastNoiseLite).fractal_octaves = 5
+	rig.material.set_shader_parameter("grain", grain)
+	gore.setup(rig)
+	_far = Data.zombies.get_value("dust", "visible_from")
+	_dust = Gore.emitter(760, 3.6, Vector2(1.3, 3.0), 0.0, 0.0, Vector2(0.3, 1.7), 0.2, Color(1.0, 0.96, 0.88), 0.9)
+	var m := (_dust.draw_pass_1 as QuadMesh).material as ShaderMaterial
+	m.set_shader_parameter("fade_near", _far)
+	add_child(_dust)
+	for i in int(Data.zombies.get_value("crowd", "most_alive")) + int(Data.zombies.get_value("crowd", "bodies")):
+		var z := Zombie.new()
+		add_child(z)
+		z.setup(self, rig, "shambler")
+		_all.append(z)
+
+
+func alive_count() -> int:
+	var n := 0
+	for z in _live:
+		n += 1 if z.alive() else 0
+	return n
+
+
+func spawn(at: Vector3) -> Zombie:
+	if alive_count() >= int(Data.zombies.get_value("crowd", "most_alive")):
+		return null
+	var z: Zombie = null
+	for c in _all:
+		if c.state == Zombie.OFF:
+			z = c
+			break
+	if not z and _dead:
+		z = _dead.pop_front()
+	if not z:
+		return null
+	var to := _game.player.global_position - at
+	z.spawn(at, atan2(to.x, to.z))
+	_live.append(z)
+	return z
+
+
+## Somewhere open, `near` to `far` metres away. `spread` is half the arc in radians around `yaw`.
+func spawn_around(near: float, far: float, yaw := 0.0, spread := PI) -> Zombie:
+	var c := _game.player.global_position
+	for i in 30:
+		var a := yaw + randf_range(-spread, spread)
+		var p := c + Vector3(-sin(a), 0, -cos(a)) * randf_range(near, far)
+		if not paths.blocked(p.x, p.z) and maxf(absf(p.x), absf(p.z)) < 420.0:
+			return spawn(Vector3(p.x, 0, p.z))
+	return null
+
+
+func clear_all() -> void:
+	for z in _all:
+		z.retire()
+	_live.clear()
+	_dead.clear()
+	kills = 0
+
+
+func _process(delta: float) -> void:
+	if frozen or not _game:
+		return
+	var began := Time.get_ticks_usec()
+	_tick += 1
+	if wanted > 0:
+		_refill -= delta
+		if _refill <= 0.0 and alive_count() < wanted:
+			_refill = 0.6 if wanted < 20 else 0.05
+			var d: Array = Data.zombies.get_value("test", "distances")
+			spawn_around(d[0], d[1], 0.0, 0.7 if wanted < 20 else PI)
+	_find_ways()
+	if _tick % 3 == 0:
+		_spread_out()
+	var cam := _game.player.camera
+	var eye := cam.global_position
+	var target := _game.player.global_position
+	var zoom := 0.6 / tan(deg_to_rad(cam.fov) * 0.5)
+	for i in range(_live.size() - 1, -1, -1):
+		var z := _live[i]
+		var p := z.global_position
+		var d := eye.distance_to(p)
+		# animate at full rate only where it can be seen
+		var interval := 0.0
+		if d > 7.0:
+			var apparent := d / zoom
+			if not cam.is_position_in_frustum(p + Vector3.UP * 0.8):
+				interval = 0.2
+			elif apparent > 110.0:
+				interval = 0.09
+			elif apparent > 45.0:
+				interval = 0.045
+			elif apparent > 22.0:
+				interval = 0.03
+		z.tick(delta, target, interval)
+		if z.state == Zombie.CORPSE:
+			_live.remove_at(i)
+			_dead.append(z)
+		elif z.step > 1.0 / float(Data.zombies.get_value("dust", "puffs_per_metre")):
+			z.step = randf() * 0.4
+			if d > _far * 0.5:
+				_dust.emit_particle(Transform3D(Basis(), p + Vector3(randfn(0, 0.2), 0.3, randfn(0, 0.2))),
+					_game.wind.velocity * randf_range(0.35, 0.55) + Vector3.UP * randf_range(0.25, 0.8), Color.WHITE, Color.WHITE, Gore.FLAGS)
+	_tidy(delta)
+	_groan -= delta
+	if _groan <= 0.0:
+		_groan = randf_range(0.7, 2.4)
+		var z: Zombie = _live.pick_random() if _live else null
+		if z and z.alive() and z.global_position.distance_to(eye) < 140.0:
+			Sfx.play_at("zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12)
+	cost_ms = (Time.get_ticks_usec() - began) / 1000.0
+
+
+## Path searches can take many milliseconds, so they run on another core, a few zombies at a time.
+func _find_ways() -> void:
+	if _search >= 0:
+		if not WorkerThreadPool.is_task_completed(_search):
+			return
+		WorkerThreadPool.wait_for_task_completion(_search)
+		_search = -1
+		for i in _asked.size():
+			var z := _asked[i]
+			if z.alive() and z.life == _asked_life[i]:
+				z.path = _ways[i]
+	_asked.clear()
+	_asked_life.clear()
+	var from := PackedVector2Array()
+	for n in mini(4, _live.size()):
+		_turn = (_turn + 1) % _live.size()
+		var z := _live[_turn]
+		if z.alive():
+			_asked.append(z)
+			_asked_life.append(z.life)
+			from.append(z.flat())
+	if from:
+		var to := Vector2(_game.player.global_position.x, _game.player.global_position.z)
+		_ways.resize(from.size())
+		_search = WorkerThreadPool.add_task(_search_ways.bind(from, to), true)
+
+
+func _search_ways(from: PackedVector2Array, to: Vector2) -> void:
+	for i in from.size():
+		_ways[i] = paths.find(from[i], to)
+
+
+func _exit_tree() -> void:
+	if _search >= 0:
+		WorkerThreadPool.wait_for_task_completion(_search)
+	if rig:
+		rig.template.free()
+
+
+func _spread_out() -> void:
+	var space: float = Data.zombies.get_value("crowd", "personal_space")
+	var n := _live.size()
+	var at := PackedVector2Array()
+	var push := PackedVector2Array()
+	at.resize(n)
+	push.resize(n)
+	for i in n:
+		at[i] = _live[i].flat()
+	for i in n:
+		if not _live[i].alive():
+			continue
+		for j in range(i + 1, n):
+			var d := at[i] - at[j]
+			if absf(d.x) < space and absf(d.y) < space and _live[j].alive():
+				var l := d.length()
+				if l < space:
+					var f := (d / l if l > 0.01 else Vector2.RIGHT.rotated(i)) * (space - l) * 2.2
+					push[i] += f
+					push[j] -= f
+	for i in n:
+		_live[i].push = push[i].limit_length(1.6)
+
+
+func _tidy(_delta: float) -> void:
+	for z in _dead:
+		if z.state == Zombie.CORPSE:
+			z._t += _delta
+	var keep: int = Data.zombies.get_value("crowd", "bodies")
+	for i in range(_dead.size() - 1, -1, -1):
+		var z := _dead[i]
+		if z.state == Zombie.OFF:
+			_dead.remove_at(i)
+		elif z.state == Zombie.SINKING:
+			z.tick(_delta, Vector3.ZERO, 1.0)
+		elif z._t > float(Data.zombies.get_value("crowd", "body_seconds")) or i < _dead.size() - keep:
+			z.sink()
+
+
+## First zombie a bullet from `a` to `b` meets: {collider, part, position, normal}, or {}.
+func sweep(a: Vector3, b: Vector3) -> Dictionary:
+	var best := []
+	var who: Zombie = null
+	for z in _live:
+		if not z.alive():
+			continue
+		var c := z.global_position + Vector3(0, 0.9, 0)
+		if Geometry3D.get_closest_point_to_segment(c, a, b).distance_squared_to(c) > 2.6:
+			continue
+		var h := z.sweep(a, b)
+		if h and (best.is_empty() or h[0] < best[0]):
+			best = h
+			who = z
+	if not who:
+		return {}
+	return {"collider": who, "part": best[1], "position": best[2], "normal": (a - b).normalized()}
+
+
+func hit(info: Dictionary) -> Dictionary:
+	var z: Zombie = info.collider
+	var r := z.take_hit(info.part, info.damage, info.position, info.velocity.normalized())
+	Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
+	if r.killed:
+		kills += 1
+		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)
+		if r.lost != Wounds.HEAD:
+			Sfx.play_at("zombie_death", info.position, 4.0, 0.1)
+	return r
+
+
+func attack_started(z: Zombie) -> void:
+	Sfx.play_at("zombie_attack", z.global_position + Vector3.UP * 1.5, 5.0, 0.12)
+
+
+func player_struck(damage: float, from: Vector3) -> void:
+	struck_player.emit(damage, from)
+
+
+## The player cannot walk through a standing zombie.
+func shove(at: Vector3) -> Vector3:
+	var out := Vector3.ZERO
+	for z in _live:
+		var d := at - z.global_position
+		if absf(d.x) < 0.6 and absf(d.z) < 0.6 and absf(d.y) < 1.7 and z.alive() and not z.wounds.crawling:
+			d.y = 0.0
+			var l := d.length()
+			if l < 0.6 and l > 0.01:
+				out += d / l * (0.6 - l)
+	return out

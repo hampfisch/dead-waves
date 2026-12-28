@@ -9,9 +9,11 @@ signal scope_changed(scoped: bool)
 const HIP := Vector3(0.155, -0.205, -0.40)
 const AIMED := Vector3(0.0, -0.103, -0.16)
 
-var state := RifleState.new(Data.rifle)
+var state := GunState.new(Data.rifle)
 var bullets: Bullets
 var player: Player
+var active := true
+var stow := 0.0  ## 0 in hand, 1 put away
 var scoped := false
 var zoom_index: int
 var breath := 1.0  ## 1 full, 0 empty
@@ -44,11 +46,13 @@ func _ready() -> void:
 
 
 func reset() -> void:
-	state = RifleState.new(Data.rifle)
+	state = GunState.new(Data.rifle)
 	breath = 1.0
 	_winded = 0.0
 	_recoil = Vector2.ZERO
 	_recoil_goal = Vector2.ZERO
+	_aim = 0.0
+	aim_override = false
 
 
 func _v(section: String, key: String) -> Variant:
@@ -64,7 +68,7 @@ func scoped_fov() -> float:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player.controls_on:
+	if not player.controls_on or not active:
 		return
 	if scoped and event.is_action_pressed("zoom_in"):
 		zoom_index = mini(zoom_index + 1, _v("scope", "zoom_levels").size() - 1)
@@ -77,9 +81,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func pull_trigger() -> void:
+	if not active or stow > 0.1:
+		return
 	if state.fire():
 		_shoot()
-	elif state.phase == RifleState.READY:
+	elif state.phase == GunState.READY:
 		Sfx.play("dry_fire")
 		if state.start_reload():
 			_sounded = 0
@@ -105,16 +111,20 @@ func _shoot() -> void:
 
 
 func _process(delta: float) -> void:
+	stow = move_toward(stow, 0.0 if active else 1.0, delta / (float(_v("handling", "draw_time")) if active else 0.2))
+	visible = stow < 1.0
+	if not active:
+		_aim = 0.0
+		_set_scoped(false)
+		if visible:
+			_pose_model(delta, 0.0)
+		return
 	var want_aim: bool = (player.controls_on and Input.is_action_pressed("aim")) or aim_override
-	if state.phase == RifleState.RELOADING or player.is_sprinting():
+	if state.phase == GunState.RELOADING or player.is_sprinting() or stow > 0.3:
 		want_aim = false
 	_aim = move_toward(_aim, 1.0 if want_aim else 0.0, delta / _v("handling", "aim_time"))
 	player.aiming = want_aim
-	var now_scoped := _aim >= 1.0
-	if now_scoped != scoped:
-		scoped = now_scoped
-		model.visible = not scoped
-		scope_changed.emit(scoped)
+	_set_scoped(_aim >= 1.0)
 	var ease_aim := smoothstep(0.0, 1.0, _aim)
 	var cam := player.camera
 	if scoped:
@@ -127,6 +137,13 @@ func _process(delta: float) -> void:
 	_update_sway_and_recoil(delta)
 	_update_action(delta)
 	_pose_model(delta, ease_aim)
+
+
+func _set_scoped(on: bool) -> void:
+	if on != scoped:
+		scoped = on
+		model.visible = not scoped
+		scope_changed.emit(scoped)
 
 
 func _update_breath(delta: float) -> void:
@@ -166,9 +183,9 @@ func _update_action(delta: float) -> void:
 	var phase := state.phase
 	state.advance(delta)
 	# sounds at fixed moments: [phase, seconds, name]
-	var cues := [[RifleState.BOLTING, _v("handling", "bolt_delay"), "bolt"],
-		[RifleState.RELOADING, state.reload_time * 0.2, "mag_out"], [RifleState.RELOADING, state.reload_time * 0.62, "mag_in"],
-		[RifleState.RELOADING, state.reload_time * 0.78, "bolt"]]
+	var cues := [[GunState.BOLTING, _v("handling", "bolt_delay"), "bolt"],
+		[GunState.RELOADING, state.reload_time * 0.2, "mag_out"], [GunState.RELOADING, state.reload_time * 0.62, "mag_in"],
+		[GunState.RELOADING, state.reload_time * 0.78, "bolt"]]
 	for c: Array in cues:
 		if phase == c[0] and before < c[1] and before + delta >= c[1]:
 			Sfx.play(c[2], -3.0, 0.03)
@@ -189,6 +206,8 @@ func _pose_model(delta: float, ease_aim: float) -> void:
 	if player.is_sprinting():
 		pos += Vector3(-0.05, -0.05, 0.03)
 		rot += Vector3(-0.28, 0.55, 0.12)
+	pos.y -= stow * 0.34
+	rot.x -= stow * 0.7
 	pos.z += kick * float(_v("recoil", "push_back"))
 	rot.x += kick * 0.11
 	rot += Vector3(-_lag.y, -_lag.x, _lag.x * 0.6)
@@ -196,12 +215,12 @@ func _pose_model(delta: float, ease_aim: float) -> void:
 	var bolt := _bolt_rest
 	var mag := _mag_rest
 	var p := state.progress()
-	if state.phase == RifleState.BOLTING:
+	if state.phase == GunState.BOLTING:
 		var delay: float = _v("handling", "bolt_delay") / state.bolt_time
 		bolt = _bolt_at(clampf((p - delay) / (1.0 - delay), 0.0, 1.0))
 		var arc := sin(clampf((p - delay) / (1.0 - delay), 0.0, 1.0) * PI)
 		rot += Vector3(0.02, 0.05, -0.16) * arc * (1.0 - ease_aim)
-	elif state.phase == RifleState.RELOADING:
+	elif state.phase == GunState.RELOADING:
 		var tilt := smoothstep(0.0, 0.14, p) * (1.0 - smoothstep(0.86, 1.0, p))
 		rot += Vector3(0.16, 0.22, -0.42) * tilt
 		pos += Vector3(-0.03, -0.02, 0.04) * tilt

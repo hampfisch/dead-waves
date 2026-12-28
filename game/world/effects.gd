@@ -15,8 +15,17 @@ var _marks: Array[MeshInstance3D] = []
 var _next_mark := 0
 var _air: GPUParticles3D
 var _drift: GPUParticles3D
-var _trails: Array[GPUParticles3D] = []
-var _puff := _make_puff()
+static var _puff: Texture2D
+
+
+static func puff() -> Texture2D:
+	if not _puff:
+		_puff = _make_puff()
+	return _puff
+
+
+func _exit_tree() -> void:
+	_puff = null
 
 
 func setup(w: Wind) -> void:
@@ -29,7 +38,7 @@ func setup(w: Wind) -> void:
 	var hole := QuadMesh.new()
 	hole.size = Vector2(0.07, 0.07)
 	var mat := StandardMaterial3D.new()
-	mat.albedo_texture = _puff
+	mat.albedo_texture = puff()
 	mat.albedo_color = Color(0.05, 0.05, 0.055)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	mat.alpha_scissor_threshold = 0.35
@@ -44,15 +53,6 @@ func setup(w: Wind) -> void:
 		_marks.append(m)
 	_air = _cloud(70, 5.0, Vector3(26, 3.0, 26), Vector2(0.012, 0.03), 0.6, 0.0)
 	_drift = _cloud(34, 6.0, Vector3(70, 0.5, 70), Vector2(6, 15), 0.055, 16.0)
-
-
-## A dust trail to follow a moving thing; visible from far away, fades out up close.
-func add_trail(target: Node3D) -> void:
-	var p := _cloud(30, 3.6, Vector3(0.25, 0.1, 0.25), Vector2(0.9, 2.3), 0.7, Data.shooting_range.get_value("dust", "visible_from"))
-	((p.draw_pass_1 as QuadMesh).material as ShaderMaterial).set_shader_parameter("tint", Color(0.93, 0.83, 0.69))
-	p.set_meta("target", target)
-	p.local_coords = false
-	_trails.append(p)
 
 
 func impact(position: Vector3, normal: Vector3, kind: String, velocity: Vector3) -> void:
@@ -74,7 +74,8 @@ func mark(position: Vector3, normal: Vector3, parent: Node3D) -> void:
 	m.global_transform = Transform3D(Basis.looking_at(-normal, up), position + normal * 0.006)
 
 
-func muzzle_blast(at: Transform3D) -> void:
+func muzzle_blast(at: Transform3D, size := 1.0) -> void:
+	_muzzle.scale = Vector3.ONE * size
 	_fire_burst(_muzzle, at.origin, -at.basis.z)
 
 
@@ -95,15 +96,13 @@ func _process(_delta: float) -> void:
 		var c := cam.global_position
 		_air.global_position = c - wind.velocity * 1.5
 		_drift.global_position = Vector3(c.x, Ground.height(c.x, c.z) + 0.6, c.z) - wind.velocity * 3.0
-	for p: GPUParticles3D in [_air, _drift] + _trails:
+	for p: GPUParticles3D in [_air, _drift]:
 		var m: ParticleProcessMaterial = p.process_material
-		var share := 1.0 if p == _air else (1.25 if p == _drift else 0.45)
+		var share := 1.0 if p == _air else 1.25
 		m.gravity = Vector3.ZERO
-		m.direction = (wind.velocity + Vector3(0, 0.12 if p in _trails else 0.0, 0)).normalized()
+		m.direction = wind.velocity.normalized()
 		m.initial_velocity_min = wind.speed * share * 0.8
 		m.initial_velocity_max = wind.speed * share * 1.2
-		if p.has_meta("target"):
-			p.global_position = (p.get_meta("target") as Node3D).global_position + Vector3.UP * 0.25
 
 
 static func _make_puff() -> Texture2D:
@@ -120,18 +119,18 @@ static func _make_puff() -> Texture2D:
 	return ImageTexture.create_from_image(img)
 
 
-func _dust_mesh(near: float, opacity := 1.0) -> QuadMesh:
+static func dust_mesh(near: float, opacity := 1.0) -> QuadMesh:
 	var q := QuadMesh.new()
 	var mat := ShaderMaterial.new()
 	mat.shader = load("res://world/shaders/dust.gdshader")
-	mat.set_shader_parameter("puff", _puff)
+	mat.set_shader_parameter("puff", puff())
 	mat.set_shader_parameter("fade_near", near)
 	mat.set_shader_parameter("opacity", opacity)
 	q.material = mat
 	return q
 
 
-static func _curve(points: Array) -> CurveTexture:
+static func curve(points: Array) -> CurveTexture:
 	var c := Curve.new()
 	for p: Vector2 in points:
 		c.add_point(p)
@@ -141,7 +140,7 @@ static func _curve(points: Array) -> CurveTexture:
 	return t
 
 
-static func _fade(color: Color, peak: float) -> GradientTexture1D:
+static func fade(color: Color, peak: float) -> GradientTexture1D:
 	var g := Gradient.new()
 	g.set_color(0, Color(color, 0.0))
 	g.set_color(1, Color(color, 0.0))
@@ -171,10 +170,10 @@ func _burst(amount: int, life: float, size: float, color: Color, speed: Vector2,
 	m.scale_min = size * 0.6
 	m.scale_max = size * 1.6
 	m.angle_max = 360.0
-	m.scale_curve = _curve([Vector2(0, 0.25), Vector2(0.3, 0.8), Vector2(1, 1.6)] if size > 0.1 else [Vector2(0, 1), Vector2(1, 0)])
-	m.color_ramp = _fade(color, 0.06)
+	m.scale_curve = curve([Vector2(0, 0.25), Vector2(0.3, 0.8), Vector2(1, 1.6)] if size > 0.1 else [Vector2(0, 1), Vector2(1, 0)])
+	m.color_ramp = fade(color, 0.06)
 	p.process_material = m
-	p.draw_pass_1 = _dust_mesh(0.0)
+	p.draw_pass_1 = dust_mesh(0.0)
 	add_child(p)
 	return p
 
@@ -193,9 +192,9 @@ func _cloud(amount: int, life: float, box: Vector3, size: Vector2, alpha: float,
 	m.scale_min = size.x
 	m.scale_max = size.y
 	m.angle_max = 360.0
-	m.scale_curve = _curve([Vector2(0, 0.35), Vector2(1, 1.5)])
-	m.color_ramp = _fade(Color(1, 1, 1, 1), 0.25)
+	m.scale_curve = curve([Vector2(0, 0.35), Vector2(1, 1.5)])
+	m.color_ramp = fade(Color(1, 1, 1, 1), 0.25)
 	p.process_material = m
-	p.draw_pass_1 = _dust_mesh(near, alpha)
+	p.draw_pass_1 = dust_mesh(near, alpha)
 	add_child(p)
 	return p

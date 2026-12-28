@@ -1,6 +1,6 @@
-class_name RifleState
+class_name GunState
 extends RefCounted
-## Ammo and timing rules of the bolt-action rifle. No scene access.
+## Ammo and timing rules shared by the rifle and the pistol. No scene access.
 
 enum {READY, BOLTING, RELOADING}
 
@@ -11,14 +11,15 @@ var phase := READY
 var phase_time := 0.0
 var bolt_time: float
 var reload_time: float
-var infinite := false
+var unlimited := false  ## spare ammo never runs out
 
 
 func _init(cfg: ConfigFile) -> void:
 	magazine_size = cfg.get_value("ammo", "magazine_size")
 	bolt_time = cfg.get_value("handling", "bolt_time")
 	reload_time = cfg.get_value("handling", "reload_time")
-	var total: int = cfg.get_value("ammo", "starting_rounds")
+	unlimited = cfg.get_value("ammo", "unlimited_reserve", false)
+	var total: int = cfg.get_value("ammo", "starting_rounds", magazine_size)
 	magazine = mini(magazine_size, total)
 	reserve = total - magazine
 
@@ -37,11 +38,18 @@ func fire() -> bool:
 
 
 func start_reload() -> bool:
-	if phase != READY or magazine == magazine_size or reserve == 0:
+	if phase != READY or magazine == magazine_size or (reserve == 0 and not unlimited):
 		return false
 	phase = RELOADING
 	phase_time = 0.0
 	return true
+
+
+## Putting the gun away stops a reload halfway: no rounds are gained or lost.
+func interrupt() -> void:
+	if phase == RELOADING:
+		phase = READY
+		phase_time = 0.0
 
 
 func add_ammo(rounds: int) -> void:
@@ -57,10 +65,11 @@ func advance(delta: float) -> int:
 		return READY
 	var done := phase
 	if done == RELOADING:
-		var moved := mini(magazine_size - magazine, reserve)
-		magazine += moved
-		if not infinite:
+		var moved := magazine_size - magazine
+		if not unlimited:
+			moved = mini(moved, reserve)
 			reserve -= moved
+		magazine += moved
 	phase = READY
 	phase_time = 0.0
 	return done

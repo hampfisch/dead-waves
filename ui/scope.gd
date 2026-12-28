@@ -67,6 +67,9 @@ func _process(delta: float) -> void:
 		_query.from = cam.global_position
 		_query.to = cam.global_position - cam.global_basis.z * 1500.0
 		var r := cam.get_world_3d().direct_space_state.intersect_ray(_query)
+		var z := game.horde.sweep(_query.from, r.position if r else _query.to)
+		if z:
+			r = z
 		_distance = _query.from.distance_to(r.position) if r else -1.0
 	var shift := game.player.view_offset * -6.0 + Vector2(0, game.rifle._push * game.rifle._push * 0.05)
 	(_edge.material as ShaderMaterial).set_shader_parameter("aspect", size.x / size.y)

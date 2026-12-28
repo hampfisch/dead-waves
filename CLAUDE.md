@@ -9,10 +9,13 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Play: `tools/run.sh 3600`
 - Unit tests: `tools/run.sh 30 --headless -s tests/run_tests.gd`
 - In-game tests (need a screen): `tools/run.sh 60 --windowed --resolution 1280x800 -- --window --playtest`
-  (real menu and input path) or `--selftest` (bullets at every target, map border)
-- Speed at MacBook Air resolution: same, with `--preset=low|medium|high --bench=20`; `--ablate` prices each feature
-- Screenshots: same, with `--shots=/absolute/folder`
+  (real menu and input path, death, restart), `--selftest` (bullets at every target, map border) or
+  `--zombietest` (every body part, paths around rocks, pooling). One window at a time: two starve each other.
+- Speed at MacBook Air resolution: same, with `--preset=low|medium|high --bench=20`; `--ablate` prices each feature,
+  `--crowd` is the worst case with 60 zombies on screen, `--zombies=N` sets the crowd for `--bench`
+- Screenshots: same, with `--shots=/absolute/folder` or `--zombieshots=/absolute/folder`
 - Rebuild terrain and scatter: `tools/build_world.sh`. Export app and zip: `tools/export.sh`
+- Rebuild the stand-in zombie: Blender `-P tools/make_standin_zombie.py`; stand-in guns: `python3 tools/make_standin_models.py`
 - After adding textures: `python3 tools/fix_imports.py`, then `tools/run.sh 300 --headless --import`
 - Never run two graphics benchmarks at once; they share the GPU.
 
@@ -28,6 +31,11 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Bullets are simulated and swept, never hitscan. Never show a predicted impact point.
 - HUD stays minimal. The 3D view is a capped SubViewport; HUD and scope reticle draw at native resolution.
 - Rifle model scenes need only nodes named Bolt, Magazine and Muzzle.
+- Zombies have no physics bodies. `Horde` ticks them all; bullets are swept against capsules on the animated bones.
+- Severed parts are folded away by the shader from a bit mask, using part numbers `tools/cut_zombie.py` writes to UV2.
+- A new zombie model needs a run through `cut_zombie.py` and a `.cfg` beside it naming bones and clips. No code.
+- Blood and dust: one shared emitter each, fed with `emit_particle`. Never one emitter per zombie.
+- Path searches stay on the worker thread (one took 17 ms).
 - List every outside asset in `CREDITS.md`.
 
 ## Traps already hit
@@ -37,8 +45,15 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - 4.8 was skipped for reported Metal slowdowns (godot issues 126382, 126383). GPU timers read 0 on Metal;
   use `--ablate`, or `--rendering-driver vulkan --gpu-profile`.
 
+- Imported vertex colours arrive display-encoded; the zombie shader decodes them.
+- `emit_particle` colours are ignored by ParticleProcessMaterial; tint the mesh material.
+- `duplicate()` re-reads an instanced file unless `scene_file_path` is cleared.
+
 ## Agreed design additions
 - Dust trails behind distant moving zombies, so they can be spotted at 450 m (approved 27 Dec 2026).
 
 ## Status
-Milestone 1 (shooting range) built. Next: user playtest and Air speed test, then milestone 2 (one zombie).
+Milestone 1 approved by the user 27 Dec 2026 ("Range feels right"). Milestone 2 built on a stand-in zombie.
+Next: user playtest, a real zombie model from the user, Air speed test, then milestone 3 (wave loop).
+The steel targets, `data/range.cfg` and the `[test]` section of `data/zombies.cfg` go away in milestone 3.
+Known: jagged shadow edges in the scope around 300 m (sun shadow resolution); planned for milestone 5.
