@@ -1,0 +1,53 @@
+"""Synthesises stand-in sounds until recorded ones are chosen.
+Run: Blender -b --factory-startup -P tools/make_placeholder_sounds.py"""
+import os, wave, numpy as np
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "assets/sounds"); os.makedirs(OUT, exist_ok=True)
+SR = 44100; rng = np.random.default_rng(3)
+def t(d): return np.arange(int(SR * d)) / SR
+def noise(d): return rng.standard_normal(int(SR * d))
+def band(x, lo, hi):
+    F = np.fft.rfft(x); f = np.fft.rfftfreq(len(x), 1 / SR)
+    return np.fft.irfft(F * (1 / (1 + (lo / np.maximum(f, 1))**4)) * (1 / (1 + (f / hi)**4)), len(x))
+def norm(x, p=.9): return x / np.abs(x).max() * p
+def put(a, b, at, g=1.):
+    i = int(at * SR); n = min(len(b), len(a) - i)
+    if n > 0: a[i:i + n] += b[:n] * g
+def save(name, x, p=.9, fade=.02):
+    n = int(SR * fade); x = norm(x, p).copy(); x[-n:] *= np.linspace(1, 0, n)
+    with wave.open(f"{OUT}/{name}.wav", "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(SR); w.writeframes((x * 32767).astype("<i2").tobytes())
+def click(f, d=.05, g=1.): return g * (np.sin(2 * np.pi * f * t(d)) + .6 * np.sin(2 * np.pi * f * 2.76 * t(d))) * np.exp(-t(d) * 110) + band(noise(d), 1500, 9000) * np.exp(-t(d) * 160)
+# rifle: supersonic crack, body, low thump, then echoes rolling off the dunes
+d = 5.0; x = np.zeros(int(SR * d))
+put(x, norm(noise(.03)) * np.exp(-t(.03) * 190), 0, 1.3)
+put(x, norm(band(noise(.5), 90, 2600)) * np.exp(-t(.5) * 15), .001, 1.5)
+put(x, np.sin(2 * np.pi * (46 * t(.5) + 26 * (1 - np.exp(-t(.5) * 18)) / 18 * 6)) * np.exp(-t(.5) * 8), .002, 1.1)
+x = np.tanh(x * 2.2)
+tail = norm(band(noise(d), 60, 900)) * np.exp(-t(d) * 1.15) * np.minimum(1, t(d) * 14) * .20
+echo = np.zeros_like(x); src = band(x[:SR // 2], 60, 1100)
+for at, g in ((.34, .30), (.61, .22), (.97, .20), (1.42, .13), (2.05, .09), (2.8, .05)):
+    k = np.exp(-t(.14) * 26) * np.abs(noise(.14)); put(echo, np.convolve(src, k / k.sum()), at, g * 1.9)
+save("rifle_shot", x + tail + echo, .97, .5)
+for n, seq in (("bolt", ((0, 900), (.11, 640), (.42, 720), (.55, 1050))), ("mag_out", ((0, 500), (.09, 800))), ("mag_in", ((0, 420), (.05, 700), (.07, 380)))):
+    a = np.zeros(int(SR * .75))
+    for at, f in seq: put(a, click(f), at); 
+    if n == "bolt":
+        for at in (.14, .45): put(a, band(noise(.1), 1800, 7000) * np.hanning(int(SR * .1)), at, .16)
+    save(n, a, .5)
+save("dry_fire", click(1300, .06), .35)
+def ring(fs, d, k): return sum(np.sin(2 * np.pi * f * t(d) + i) * np.exp(-t(d) * (k + i * 1.8)) / (1 + i * .5) for i, f in enumerate(fs))
+for i in range(3):
+    m = 1 + .05 * i; a = ring([523 * m, 1204 * m, 1830 * m, 2911 * m, 4307 * m], 1.3, 5); put(a, norm(noise(.02)) * np.exp(-t(.02) * 200), 0, 2); save(f"steel_hit_{i+1}", a, .8, .2)
+    a = np.zeros(int(SR * .4)); put(a, norm(band(noise(.4), 120, 1500)) * np.exp(-t(.4) * 20), 0); save(f"sand_hit_{i+1}", a, .7)
+    a = np.zeros(int(SR * .35)); put(a, norm(band(noise(.35), 800, 5000)) * np.exp(-t(.35) * 28), 0); put(a, click(2300 * m, .05), 0, .5); save(f"rock_hit_{i+1}", a, .7)
+for i in range(6):
+    d_ = .30; e = np.exp(-((t(d_) - .06) / .035)**2) + .6 * np.exp(-((t(d_) - .16) / .05)**2)
+    save(f"step_sand_{i+1}", band(noise(d_), 250 + 40 * i, 2600 + 200 * i) * e, .4)
+a = ring([1900, 2850], .07, 60); save("hit_marker", a, .35, .01)
+a = np.zeros(int(SR * .2)); put(a, ring([2500, 3750], .12, 38), 0); put(a, ring([3300, 4950], .12, 34), .055); save("hit_marker_head", a, .45, .02)
+save("breath_in", band(noise(.9), 500, 2600) * np.hanning(int(SR * .9)), .16); save("breath_out", band(noise(1.1), 350, 1900) * np.hanning(int(SR * 1.1))**1.5, .2)
+d = 16.; w = np.zeros(int(SR * d)); n = noise(d)
+for lo, hi, r, s in ((70, 260, .13, 0), (220, 700, .21, 2), (600, 1700, .33, 4)):
+    m = .55 + .45 * np.sin(2 * np.pi * np.round(r * d) / d * t(d) + s) * np.sin(2 * np.pi * 2 / d * t(d) + s); w += norm(band(n, lo, hi)) * m * (240 / lo)**.35
+save("wind_loop", w, .5, .0001)
+print("SOUNDS", len(os.listdir(OUT)))

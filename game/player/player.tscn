@@ -1,0 +1,29 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/player/player.gd" id="1"]
+[ext_resource type="Script" path="res://game/weapons/rifle.gd" id="2"]
+[ext_resource type="PackedScene" path="res://assets/models/rifle_standin.tscn" id="3"]
+
+[sub_resource type="CapsuleShape3D" id="cap"]
+radius = 0.32
+height = 1.8
+
+[node name="Player" type="CharacterBody3D"]
+collision_layer = 4
+collision_mask = 1
+script = ExtResource("1")
+
+[node name="Shape" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
+shape = SubResource("cap")
+
+[node name="Camera" type="Camera3D" parent="."]
+top_level = true
+current = true
+near = 0.04
+far = 9500.0
+
+[node name="Rifle" type="Node3D" parent="Camera"]
+script = ExtResource("2")
+
+[node name="Model" parent="Camera/Rifle" instance=ExtResource("3")]

@@ -1,0 +1,12 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://world/shaders/far_land.gdshader" id="1_ob58f"]
+[ext_resource type="Texture2D" path="res://assets/textures/rock_albedo_height.png" id="2_rd73e"]
+[ext_resource type="Texture2D" path="res://assets/textures/sand_albedo_height.png" id="3_jlvu5"]
+
+[resource]
+render_priority = 0
+shader = ExtResource("1_ob58f")
+shader_parameter/rock_ah = ExtResource("2_rd73e")
+shader_parameter/sand_ah = ExtResource("3_jlvu5")
+shader_parameter/sand_tint = Vector3(0.86, 0.72, 0.53)

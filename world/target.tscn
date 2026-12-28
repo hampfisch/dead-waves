@@ -1,0 +1,115 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/world/target.gd" id="s"]
+[ext_resource type="Texture2D" path="res://assets/textures/steel_albedo_height.png" id="a"]
+[ext_resource type="Texture2D" path="res://assets/textures/steel_normal_rough_ao.png" id="n"]
+
+[sub_resource type="StandardMaterial3D" id="plate"]
+albedo_color = Color(1, 1, 1, 1)
+roughness = 0.6
+metallic = 0.0
+albedo_texture = ExtResource("a")
+uv1_triplanar = true
+uv1_scale = Vector3(1.4, 1.4, 1.4)
+
+[sub_resource type="StandardMaterial3D" id="headp"]
+albedo_color = Color(1, 0.42, 0.22, 1)
+roughness = 0.55
+metallic = 0.0
+albedo_texture = ExtResource("a")
+uv1_triplanar = true
+uv1_scale = Vector3(1.4, 1.4, 1.4)
+
+[sub_resource type="StandardMaterial3D" id="post"]
+albedo_color = Color(0.22, 0.17, 0.13, 1)
+roughness = 0.8
+metallic = 0.4
+
+[sub_resource type="BoxShape3D" id="bshape"]
+size = Vector3(0.46, 0.95, 0.05)
+
+[sub_resource type="BoxShape3D" id="hshape"]
+size = Vector3(0.2, 0.26, 0.05)
+
+[sub_resource type="BoxMesh" id="Torso"]
+material = SubResource("plate")
+size = Vector3(0.46, 0.95, 0.02)
+
+[sub_resource type="BoxMesh" id="Skull"]
+material = SubResource("headp")
+size = Vector3(0.2, 0.26, 0.02)
+
+[sub_resource type="BoxMesh" id="Neck"]
+material = SubResource("plate")
+size = Vector3(0.09, 0.05, 0.018)
+
+[sub_resource type="BoxMesh" id="LegL"]
+material = SubResource("post")
+size = Vector3(0.05, 0.5, 0.03)
+
+[sub_resource type="BoxMesh" id="LegR"]
+material = SubResource("post")
+size = Vector3(0.05, 0.5, 0.03)
+
+[sub_resource type="BoxMesh" id="Foot"]
+material = SubResource("post")
+size = Vector3(0.6, 0.1, 0.5)
+
+[node name="Target" type="Node3D"]
+script = ExtResource("s")
+[node name="Plate" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, 0)
+
+[node name="Torso" type="MeshInstance3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
+mesh = SubResource("Torso")
+
+[node name="Skull" type="MeshInstance3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+mesh = SubResource("Skull")
+
+[node name="Neck" type="MeshInstance3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.36, 0)
+mesh = SubResource("Neck")
+
+[node name="LegL" type="MeshInstance3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.13, 0.2, 0)
+mesh = SubResource("LegL")
+
+[node name="LegR" type="MeshInstance3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.13, 0.2, 0)
+mesh = SubResource("LegR")
+
+[node name="Foot" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, 0)
+mesh = SubResource("Foot")
+
+[node name="Body" type="AnimatableBody3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.875, 0)
+collision_layer = 2
+collision_mask = 0
+sync_to_physics = false
+
+[node name="Shape" type="CollisionShape3D" parent="Plate/Body"]
+shape = SubResource("bshape")
+
+[node name="Head" type="AnimatableBody3D" parent="Plate"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.5, 0)
+collision_layer = 2
+collision_mask = 0
+sync_to_physics = false
+
+[node name="Shape" type="CollisionShape3D" parent="Plate/Head"]
+shape = SubResource("hshape")
+
+[node name="Sign" type="Label3D" parent="."]
+transform = Transform3D(-1, 0, 1.2246e-16, 0, 1, 0, -1.2246e-16, 0, -1, 1, 0.55, 0)
+pixel_size = 0.004
+shaded = true
+double_sided = true
+alpha_cut = 1
+modulate = Color(0.95, 0.93, 0.88, 1)
+outline_modulate = Color(0.08, 0.07, 0.06, 1)
+text = "100"
+font_size = 96
+outline_size = 30

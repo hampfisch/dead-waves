@@ -1,0 +1,4 @@
+.godot/
+build/
+assets_src/
+.DS_Store

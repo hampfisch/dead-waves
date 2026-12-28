@@ -1,0 +1,591 @@
+[gd_scene format=3]
+
+
+
+[sub_resource type="StandardMaterial3D" id="tan"]
+albedo_color = Color(0.27, 0.22, 0.155, 1)
+roughness = 0.72
+metallic = 0.0
+
+[sub_resource type="StandardMaterial3D" id="black"]
+albedo_color = Color(0.035, 0.036, 0.038, 1)
+roughness = 0.5
+metallic = 0.35
+
+[sub_resource type="StandardMaterial3D" id="steel"]
+albedo_color = Color(0.16, 0.16, 0.165, 1)
+roughness = 0.36
+metallic = 0.9
+
+[sub_resource type="StandardMaterial3D" id="glove"]
+albedo_color = Color(0.10, 0.085, 0.065, 1)
+roughness = 0.95
+metallic = 0.0
+
+[sub_resource type="StandardMaterial3D" id="sleeve"]
+albedo_color = Color(0.30, 0.26, 0.19, 1)
+roughness = 0.95
+metallic = 0.0
+
+[sub_resource type="StandardMaterial3D" id="glass"]
+albedo_color = Color(0.03, 0.035, 0.06, 1)
+roughness = 0.05
+metallic = 0.6
+
+[sub_resource type="BoxMesh" id="Receiver"]
+material = SubResource("black")
+size = Vector3(0.042, 0.05, 0.3)
+
+[sub_resource type="BoxMesh" id="Rail"]
+material = SubResource("black")
+size = Vector3(0.022, 0.012, 0.42)
+
+[sub_resource type="BoxMesh" id="Chassis"]
+material = SubResource("tan")
+size = Vector3(0.048, 0.04, 0.36)
+
+[sub_resource type="BoxMesh" id="Forend"]
+material = SubResource("tan")
+size = Vector3(0.052, 0.056, 0.4)
+
+[sub_resource type="BoxMesh" id="SlotL0"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotR0"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotL1"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotR1"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotL2"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotR2"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotL3"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotR3"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotL4"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="BoxMesh" id="SlotR4"]
+material = SubResource("black")
+size = Vector3(0.003, 0.014, 0.045)
+
+[sub_resource type="CylinderMesh" id="Barrel"]
+material = SubResource("steel")
+top_radius = 0.0105
+bottom_radius = 0.0135
+height = 0.52
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Brake"]
+material = SubResource("black")
+top_radius = 0.0185
+bottom_radius = 0.0185
+height = 0.1
+radial_segments = 20
+rings = 1
+
+[sub_resource type="BoxMesh" id="BrakeVentA"]
+material = SubResource("steel")
+size = Vector3(0.04, 0.018, 0.014)
+
+[sub_resource type="BoxMesh" id="BrakeVentB"]
+material = SubResource("steel")
+size = Vector3(0.04, 0.018, 0.014)
+
+[sub_resource type="BoxMesh" id="StockTube"]
+material = SubResource("tan")
+size = Vector3(0.036, 0.036, 0.2)
+
+[sub_resource type="BoxMesh" id="Butt"]
+material = SubResource("tan")
+size = Vector3(0.042, 0.12, 0.1)
+
+[sub_resource type="BoxMesh" id="Cheek"]
+material = SubResource("tan")
+size = Vector3(0.034, 0.022, 0.14)
+
+[sub_resource type="BoxMesh" id="Pad"]
+material = SubResource("black")
+size = Vector3(0.042, 0.125, 0.018)
+
+[sub_resource type="BoxMesh" id="Grip"]
+material = SubResource("black")
+size = Vector3(0.034, 0.1, 0.045)
+
+[sub_resource type="BoxMesh" id="Guard"]
+material = SubResource("black")
+size = Vector3(0.012, 0.004, 0.07)
+
+[sub_resource type="CylinderMesh" id="ScopeTube"]
+material = SubResource("black")
+top_radius = 0.017
+bottom_radius = 0.017
+height = 0.27
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="ScopeBell"]
+material = SubResource("black")
+top_radius = 0.031
+bottom_radius = 0.018
+height = 0.09
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="ScopeHood"]
+material = SubResource("black")
+top_radius = 0.031
+bottom_radius = 0.031
+height = 0.055
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="ScopeEye"]
+material = SubResource("black")
+top_radius = 0.0225
+bottom_radius = 0.0225
+height = 0.075
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="Lens"]
+material = SubResource("glass")
+top_radius = 0.0285
+bottom_radius = 0.0285
+height = 0.002
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="EyeLens"]
+material = SubResource("glass")
+top_radius = 0.0195
+bottom_radius = 0.0195
+height = 0.002
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="TurretTop"]
+material = SubResource("black")
+top_radius = 0.0145
+bottom_radius = 0.0145
+height = 0.03
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="TurretSide"]
+material = SubResource("black")
+top_radius = 0.0135
+bottom_radius = 0.0135
+height = 0.03
+radial_segments = 20
+rings = 1
+
+[sub_resource type="BoxMesh" id="MountA"]
+material = SubResource("black")
+size = Vector3(0.032, 0.034, 0.024)
+
+[sub_resource type="BoxMesh" id="MountB"]
+material = SubResource("black")
+size = Vector3(0.032, 0.034, 0.024)
+
+[sub_resource type="CylinderMesh" id="BoltBody"]
+material = SubResource("steel")
+top_radius = 0.0085
+bottom_radius = 0.0085
+height = 0.13
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="BoltArm"]
+material = SubResource("steel")
+top_radius = 0.0045
+bottom_radius = 0.0045
+height = 0.05
+radial_segments = 20
+rings = 1
+
+[sub_resource type="CylinderMesh" id="BoltKnob"]
+material = SubResource("black")
+top_radius = 0.0105
+bottom_radius = 0.0085
+height = 0.026
+radial_segments = 20
+rings = 1
+
+[sub_resource type="BoxMesh" id="MagBody"]
+material = SubResource("black")
+size = Vector3(0.028, 0.085, 0.095)
+
+[sub_resource type="BoxMesh" id="MagBase"]
+material = SubResource("tan")
+size = Vector3(0.032, 0.008, 0.1)
+
+[sub_resource type="CapsuleMesh" id="LeftForearm"]
+material = SubResource("sleeve")
+radius = 0.041
+height = 0.4
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="LeftHand"]
+material = SubResource("glove")
+radius = 0.036
+height = 0.115
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="LFinger0"]
+material = SubResource("glove")
+radius = 0.0095
+height = 0.062
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="LFinger1"]
+material = SubResource("glove")
+radius = 0.0095
+height = 0.062
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="LFinger2"]
+material = SubResource("glove")
+radius = 0.0095
+height = 0.062
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="LFinger3"]
+material = SubResource("glove")
+radius = 0.0095
+height = 0.062
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RightForearm"]
+material = SubResource("sleeve")
+radius = 0.041
+height = 0.38
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RightHand"]
+material = SubResource("glove")
+radius = 0.034
+height = 0.11
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RFinger0"]
+material = SubResource("glove")
+radius = 0.009
+height = 0.052
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RFinger1"]
+material = SubResource("glove")
+radius = 0.009
+height = 0.052
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RFinger2"]
+material = SubResource("glove")
+radius = 0.009
+height = 0.052
+radial_segments = 16
+rings = 4
+
+[sub_resource type="CapsuleMesh" id="RFinger3"]
+material = SubResource("glove")
+radius = 0.009
+height = 0.052
+radial_segments = 16
+rings = 4
+
+[node name="RifleStandin" type="Node3D"]
+
+[node name="Receiver" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.028, -0.1)
+cast_shadow = 0
+mesh = SubResource("Receiver")
+
+[node name="Rail" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.058, -0.17)
+cast_shadow = 0
+mesh = SubResource("Rail")
+
+[node name="Chassis" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.008, -0.1)
+cast_shadow = 0
+mesh = SubResource("Chassis")
+
+[node name="Forend" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.012, -0.44)
+cast_shadow = 0
+mesh = SubResource("Forend")
+
+[node name="SlotL0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0265, 0.014, -0.3)
+cast_shadow = 0
+mesh = SubResource("SlotL0")
+
+[node name="SlotR0" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0265, 0.014, -0.3)
+cast_shadow = 0
+mesh = SubResource("SlotR0")
+
+[node name="SlotL1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0265, 0.014, -0.366)
+cast_shadow = 0
+mesh = SubResource("SlotL1")
+
+[node name="SlotR1" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0265, 0.014, -0.366)
+cast_shadow = 0
+mesh = SubResource("SlotR1")
+
+[node name="SlotL2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0265, 0.014, -0.432)
+cast_shadow = 0
+mesh = SubResource("SlotL2")
+
+[node name="SlotR2" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0265, 0.014, -0.432)
+cast_shadow = 0
+mesh = SubResource("SlotR2")
+
+[node name="SlotL3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0265, 0.014, -0.498)
+cast_shadow = 0
+mesh = SubResource("SlotL3")
+
+[node name="SlotR3" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0265, 0.014, -0.498)
+cast_shadow = 0
+mesh = SubResource("SlotR3")
+
+[node name="SlotL4" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.0265, 0.014, -0.564)
+cast_shadow = 0
+mesh = SubResource("SlotL4")
+
+[node name="SlotR4" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.0265, 0.014, -0.564)
+cast_shadow = 0
+mesh = SubResource("SlotR4")
+
+[node name="Barrel" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.026, -0.86)
+cast_shadow = 0
+mesh = SubResource("Barrel")
+
+[node name="Brake" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.026, -1.15)
+cast_shadow = 0
+mesh = SubResource("Brake")
+
+[node name="BrakeVentA" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.026, -1.13)
+cast_shadow = 0
+mesh = SubResource("BrakeVentA")
+
+[node name="BrakeVentB" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.026, -1.165)
+cast_shadow = 0
+mesh = SubResource("BrakeVentB")
+
+[node name="StockTube" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.006, 0.14)
+cast_shadow = 0
+mesh = SubResource("StockTube")
+
+[node name="Butt" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.022, 0.28)
+cast_shadow = 0
+mesh = SubResource("Butt")
+
+[node name="Cheek" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.048, 0.19)
+cast_shadow = 0
+mesh = SubResource("Cheek")
+
+[node name="Pad" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.022, 0.338)
+cast_shadow = 0
+mesh = SubResource("Pad")
+
+[node name="Grip" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.95106, 0.30902, 0, -0.30902, 0.95106, 0, -0.068, 0.055)
+cast_shadow = 0
+mesh = SubResource("Grip")
+
+[node name="Guard" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.045, -0.005)
+cast_shadow = 0
+mesh = SubResource("Guard")
+
+[node name="ScopeTube" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, -0.13)
+cast_shadow = 0
+mesh = SubResource("ScopeTube")
+
+[node name="ScopeBell" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, -0.305)
+cast_shadow = 0
+mesh = SubResource("ScopeBell")
+
+[node name="ScopeHood" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, -0.375)
+cast_shadow = 0
+mesh = SubResource("ScopeHood")
+
+[node name="ScopeEye" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, 0.04)
+cast_shadow = 0
+mesh = SubResource("ScopeEye")
+
+[node name="Lens" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, -0.4035)
+cast_shadow = 0
+mesh = SubResource("Lens")
+
+[node name="EyeLens" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0.103, 0.078)
+cast_shadow = 0
+mesh = SubResource("EyeLens")
+
+[node name="TurretTop" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.131, -0.15)
+cast_shadow = 0
+mesh = SubResource("TurretTop")
+
+[node name="TurretSide" type="MeshInstance3D" parent="."]
+transform = Transform3D(6.1232e-17, -1, 0, 1, 6.1232e-17, 0, 0, 0, 1, 0.029, 0.103, -0.15)
+cast_shadow = 0
+mesh = SubResource("TurretSide")
+
+[node name="MountA" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.078, -0.055)
+cast_shadow = 0
+mesh = SubResource("MountA")
+
+[node name="MountB" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.078, -0.215)
+cast_shadow = 0
+mesh = SubResource("MountB")
+
+[node name="Bolt" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, -0.02)
+
+[node name="BoltBody" type="MeshInstance3D" parent="Bolt"]
+transform = Transform3D(1, 0, 0, 0, 6.1232e-17, 1, 0, -1, 6.1232e-17, 0, 0, 0.01)
+cast_shadow = 0
+mesh = SubResource("BoltBody")
+
+[node name="BoltArm" type="MeshInstance3D" parent="Bolt"]
+transform = Transform3D(0.37461, -0.92718, 0, 0.92718, 0.37461, 0, 0, 0, 1, 0.036, -0.012, 0.02)
+cast_shadow = 0
+mesh = SubResource("BoltArm")
+
+[node name="BoltKnob" type="MeshInstance3D" parent="Bolt"]
+transform = Transform3D(0.37461, -0.92718, 0, 0.92718, 0.37461, 0, 0, 0, 1, 0.064, -0.024, 0.02)
+cast_shadow = 0
+mesh = SubResource("BoltKnob")
+
+[node name="Magazine" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.055, -0.135)
+
+[node name="MagBody" type="MeshInstance3D" parent="Magazine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0)
+cast_shadow = 0
+mesh = SubResource("MagBody")
+
+[node name="MagBase" type="MeshInstance3D" parent="Magazine"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.045, 0)
+cast_shadow = 0
+mesh = SubResource("MagBase")
+
+[node name="Muzzle" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.026, -1.22)
+
+[node name="LeftForearm" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.8, 0.42, 0.43, -0.18, 0.86, -0.47, -0.57, 0.3, 0.77, -0.115, -0.13, -0.24)
+cast_shadow = 0
+mesh = SubResource("LeftForearm")
+
+[node name="LeftHand" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.30902, -0.95106, 0, 0.95106, 0.30902, -0.014, -0.045, -0.42)
+cast_shadow = 0
+mesh = SubResource("LeftHand")
+
+[node name="LFinger0" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99027, -0.13917, 0, 0.13917, 0.99027, 0, 0, 0, 1, 0.03, -0.004, -0.385)
+cast_shadow = 0
+mesh = SubResource("LFinger0")
+
+[node name="LFinger1" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99027, -0.13917, 0, 0.13917, 0.99027, 0, 0, 0, 1, 0.03, -0.004, -0.406)
+cast_shadow = 0
+mesh = SubResource("LFinger1")
+
+[node name="LFinger2" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99027, -0.13917, 0, 0.13917, 0.99027, 0, 0, 0, 1, 0.03, -0.004, -0.427)
+cast_shadow = 0
+mesh = SubResource("LFinger2")
+
+[node name="LFinger3" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.99027, -0.13917, 0, 0.13917, 0.99027, 0, 0, 0, 1, 0.03, -0.004, -0.448)
+cast_shadow = 0
+mesh = SubResource("LFinger3")
+
+[node name="RightForearm" type="MeshInstance3D" parent="."]
+transform = Transform3D(0.86, -0.36, -0.35, 0.13, 0.83, -0.54, 0.49, 0.42, 0.76, 0.105, -0.19, 0.2)
+cast_shadow = 0
+mesh = SubResource("RightForearm")
+
+[node name="RightHand" type="MeshInstance3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 0.95106, 0.30902, 0, -0.30902, 0.95106, 0.02, -0.062, 0.052)
+cast_shadow = 0
+mesh = SubResource("RightHand")
+
+[node name="RFinger0" type="MeshInstance3D" parent="."]
+transform = Transform3D(6.1232e-17, 0, 1, 0, 1, 0, -1, 0, 6.1232e-17, -0.012, -0.04, 0.022)
+cast_shadow = 0
+mesh = SubResource("RFinger0")
+
+[node name="RFinger1" type="MeshInstance3D" parent="."]
+transform = Transform3D(6.1232e-17, 0, 1, 0, 1, 0, -1, 0, 6.1232e-17, -0.012, -0.059, 0.028)
+cast_shadow = 0
+mesh = SubResource("RFinger1")
+
+[node name="RFinger2" type="MeshInstance3D" parent="."]
+transform = Transform3D(6.1232e-17, 0, 1, 0, 1, 0, -1, 0, 6.1232e-17, -0.012, -0.078, 0.034)
+cast_shadow = 0
+mesh = SubResource("RFinger2")
+
+[node name="RFinger3" type="MeshInstance3D" parent="."]
+transform = Transform3D(6.1232e-17, 0, 1, 0, 1, 0, -1, 0, 6.1232e-17, -0.012, -0.097, 0.04)
+cast_shadow = 0
+mesh = SubResource("RFinger3")

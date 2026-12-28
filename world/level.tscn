@@ -1,0 +1,101 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/game.gd" id="1"]
+[ext_resource type="PackedScene" path="res://world/desert.scn" id="2"]
+[ext_resource type="PackedScene" path="res://game/player/player.tscn" id="3"]
+[ext_resource type="Script" path="res://game/world/effects.gd" id="4"]
+[ext_resource type="Script" path="res://game/weapons/bullets.gd" id="5"]
+[ext_resource type="Shader" path="res://world/shaders/sky.gdshader" id="7"]
+[ext_resource type="Texture2D" path="res://assets/hdri/qwantani_noon_puresky.hdr" id="8"]
+[ext_resource type="Script" path="res://game/world/range.gd" id="9"]
+[ext_resource type="Shader" path="res://world/shaders/shimmer.gdshader" id="10"]
+
+[sub_resource type="ShaderMaterial" id="skymat"]
+shader = ExtResource("7")
+shader_parameter/panorama = ExtResource("8")
+shader_parameter/turn = -0.2606
+shader_parameter/haze = Color(0.86, 0.8, 0.7, 1)
+shader_parameter/haze_energy = 1.45
+shader_parameter/energy = 2.3
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("skymat")
+process_mode = 1
+
+[sub_resource type="Environment" id="env"]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 3
+ambient_light_energy = 0.55
+tonemap_mode = 4
+tonemap_exposure = 1.0
+tonemap_white = 8.0
+ssao_radius = 0.7
+ssao_intensity = 1.6
+glow_intensity = 0.35
+glow_bloom = 0.0
+glow_hdr_threshold = 1.6
+fog_enabled = true
+fog_light_color = Color(0.86, 0.8, 0.7, 1)
+fog_light_energy = 1.3
+fog_sun_scatter = 0.08
+fog_density = 0.00045
+fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.12
+adjustment_saturation = 1.1
+
+[sub_resource type="FastNoiseLite" id="noise"]
+frequency = 0.02
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="noisetex"]
+width = 256
+height = 256
+seamless = true
+as_normal_map = true
+bump_strength = 6.0
+noise = SubResource("noise")
+
+[sub_resource type="ShaderMaterial" id="shimmat"]
+render_priority = -100
+shader = ExtResource("10")
+shader_parameter/noise = SubResource("noisetex")
+shader_parameter/strength = 1.0
+
+[sub_resource type="QuadMesh" id="quad"]
+material = SubResource("shimmat")
+
+[node name="Level" type="Node3D"]
+script = ExtResource("1")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+light_color = Color(1, 0.94, 0.85, 1)
+light_energy = 3.7
+light_angular_distance = 0.0
+shadow_enabled = true
+shadow_bias = 0.04
+shadow_normal_bias = 1.2
+
+[node name="Desert" parent="." instance=ExtResource("2")]
+
+[node name="Range" type="Node3D" parent="."]
+script = ExtResource("9")
+
+[node name="Player" parent="." instance=ExtResource("3")]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 40, -11)
+
+[node name="Effects" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Bullets" type="Node3D" parent="."]
+script = ExtResource("5")
+
+[node name="Shimmer" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+extra_cull_margin = 16384.0
+mesh = SubResource("quad")
+

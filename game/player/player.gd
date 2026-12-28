@@ -1,0 +1,133 @@
+class_name Player
+extends CharacterBody3D
+## Movement, stance and looking around. The camera is smoothed between physics steps.
+
+enum Stance {STAND, CROUCH, PRONE}
+
+var stance := Stance.STAND
+var yaw := 0.0
+var pitch := 0.0
+var view_offset := Vector2.ZERO  ## extra look angle from recoil and sway, set by the rifle
+var look_scale := 1.0  ## mouse slows down while zoomed, set by the rifle
+var aiming := false
+var controls_on := false
+var speed_share := 0.0  ## 0 still, 1 walking pace or faster
+var _height := 1.8
+var _from := Vector3.ZERO
+var _to := Vector3.ZERO
+var _bob := 0.0
+var _step := 0.0
+var _landing := 0.0
+var _fall := 0.0
+
+@onready var camera: Camera3D = $Camera
+@onready var _shape: CollisionShape3D = $Shape
+@onready var _capsule: CapsuleShape3D = _shape.shape
+
+
+func _ready() -> void:
+	floor_max_angle = deg_to_rad(_v("body", "steepest_slope_degrees"))
+	floor_snap_length = 0.45
+	_height = _v("body", "stand_height")
+	camera.fov = _v("view", "field_of_view")
+	place(global_position, yaw)
+
+
+func _v(section: String, key: String) -> float:
+	return Data.player.get_value(section, key)
+
+
+func place(at: Vector3, facing: float) -> void:
+	global_position = at
+	velocity = Vector3.ZERO
+	_from = at
+	_to = at
+	yaw = facing
+	pitch = 0.0
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not controls_on:
+		return
+	if event is InputEventMouseMotion:
+		var k := 0.0021 * look_scale * (Settings.scoped_sensitivity if aiming else Settings.sensitivity)
+		yaw = wrapf(yaw - event.relative.x * k, -PI, PI)
+		pitch = clampf(pitch - event.relative.y * k, -1.5, 1.5)
+	elif event.is_action_pressed("crouch"):
+		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
+	elif event.is_action_pressed("prone"):
+		_set_stance(Stance.STAND if stance == Stance.PRONE else Stance.PRONE)
+
+
+func _set_stance(s: Stance) -> void:
+	if _stance_height(s) > _height and test_move(global_transform, Vector3.UP * (_stance_height(s) - _height)):
+		return
+	stance = s
+
+
+func _stance_height(s: Stance) -> float:
+	return _v("body", ["stand_height", "crouch_height", "prone_height"][s])
+
+
+func is_sprinting() -> bool:
+	return controls_on and stance == Stance.STAND and not aiming and Input.is_action_pressed("sprint") \
+			and Input.is_action_pressed("move_forward")
+
+
+func _physics_process(delta: float) -> void:
+	var target := _stance_height(stance)
+	_height = move_toward(_height, target, delta * _v("body", "stance_speed") * maxf(absf(target - _height), 0.12) * 1.6)
+	_capsule.radius = minf(0.32, _height * 0.5)
+	_capsule.height = _height
+	_shape.position.y = _height * 0.5
+
+	var wish := Vector2.ZERO
+	if controls_on:
+		wish = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	var pace := _v("speed", ["walk", "crouch", "prone"][stance])
+	if is_sprinting():
+		pace = _v("speed", "sprint")
+	if aiming:
+		pace *= _v("speed", "aiming_multiplier")
+	var dir := Basis(Vector3.UP, yaw) * Vector3(wish.x, 0, wish.y) * pace
+	var grounded := is_on_floor()
+	var grip := _v("speed", "acceleration") if grounded else _v("speed", "air_control")
+	var flat := Vector3(velocity.x, 0, velocity.z).lerp(dir, 1.0 - exp(-grip * delta))
+	velocity.x = flat.x
+	velocity.z = flat.z
+	var g := _v("jump", "gravity")
+	if grounded:
+		if _fall < -4.0:
+			_landing = clampf(-_fall * 0.02, 0.0, 0.25)
+			Sfx.play("step_sand", 0.0, 0.1)
+		_fall = 0.0
+		if controls_on and Input.is_action_just_pressed("jump"):
+			if stance == Stance.STAND:
+				velocity.y = sqrt(2.0 * g * _v("jump", "height"))
+			else:
+				_set_stance(Stance.STAND)
+	else:
+		velocity.y -= g * delta
+		_fall = velocity.y
+	move_and_slide()
+
+	var ground_speed := Vector2(get_real_velocity().x, get_real_velocity().z).length()
+	speed_share = clampf(ground_speed / _v("speed", "walk"), 0.0, 1.0)
+	if grounded and ground_speed > 0.4:
+		_step += ground_speed * delta
+		var stride := 1.45 if is_sprinting() else (0.8 if stance == Stance.STAND else 0.62)
+		_bob += delta * ground_speed / stride * PI
+		if _step > stride:
+			_step = 0.0
+			Sfx.play("step_sand", [-6.0, -14.0, -18.0][stance] + (4.0 if is_sprinting() else 0.0), 0.12)
+	_from = _to
+	_to = global_position + Vector3.UP * (_height - _v("body", "eye_below_top"))
+
+
+func _process(delta: float) -> void:
+	_landing = move_toward(_landing, 0.0, delta * 0.7)
+	var bob := _v("view", "head_bob") * speed_share * (0.25 if aiming else 1.0)
+	var look := Basis.from_euler(Vector3(clampf(pitch + view_offset.y, -1.55, 1.55), yaw + view_offset.x, sin(_bob) * bob * 0.12))
+	var eye := _from.lerp(_to, Engine.get_physics_interpolation_fraction())
+	eye += look.x * sin(_bob) * bob * 0.6 + Vector3.UP * (-absf(cos(_bob)) * bob - _landing)
+	camera.global_transform = Transform3D(look, eye)

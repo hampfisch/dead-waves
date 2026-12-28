@@ -1,0 +1,72 @@
+class_name RifleState
+extends RefCounted
+## Ammo and timing rules of the bolt-action rifle. No scene access.
+
+enum {READY, BOLTING, RELOADING}
+
+var magazine_size: int
+var magazine: int
+var reserve: int
+var phase := READY
+var phase_time := 0.0
+var bolt_time: float
+var reload_time: float
+var infinite := false
+
+
+func _init(cfg: ConfigFile) -> void:
+	magazine_size = cfg.get_value("ammo", "magazine_size")
+	bolt_time = cfg.get_value("handling", "bolt_time")
+	reload_time = cfg.get_value("handling", "reload_time")
+	var total: int = cfg.get_value("ammo", "starting_rounds")
+	magazine = mini(magazine_size, total)
+	reserve = total - magazine
+
+
+func can_fire() -> bool:
+	return phase == READY and magazine > 0
+
+
+func fire() -> bool:
+	if not can_fire():
+		return false
+	magazine -= 1
+	phase = BOLTING
+	phase_time = 0.0
+	return true
+
+
+func start_reload() -> bool:
+	if phase != READY or magazine == magazine_size or reserve == 0:
+		return false
+	phase = RELOADING
+	phase_time = 0.0
+	return true
+
+
+func add_ammo(rounds: int) -> void:
+	reserve += rounds
+
+
+## Returns the phase that just finished, or READY if none did.
+func advance(delta: float) -> int:
+	if phase == READY:
+		return READY
+	phase_time += delta
+	if phase_time < (bolt_time if phase == BOLTING else reload_time):
+		return READY
+	var done := phase
+	if done == RELOADING:
+		var moved := mini(magazine_size - magazine, reserve)
+		magazine += moved
+		if not infinite:
+			reserve -= moved
+	phase = READY
+	phase_time = 0.0
+	return done
+
+
+func progress() -> float:
+	if phase == READY:
+		return 0.0
+	return phase_time / (bolt_time if phase == BOLTING else reload_time)
