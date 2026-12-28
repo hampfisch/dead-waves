@@ -30,6 +30,8 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
 - Target: 60 fps on a base M1 MacBook Air (8 GB, no fan) with 60 zombies after 20 minutes. This dev Mac is an
   M1 Pro with about twice the GPU: aim for about 6-7 ms per frame here. Only a real Air proves the target.
 - No loading, shader compiling or avoidable allocation during play. New effects go in pools and in `Game.warm_up`.
+- **The user plays on this Mac.** Never move or edit `best.cfg`, `settings.cfg` or `controls.cfg` in the game's user folder
+  (`~/Library/Application Support/Godot/app_userdata/Dead Meridian`). For a clean first start, copy them out and back.
 - Every balance number goes in `data/*.cfg` with a plain comment.
 - Bullets are simulated and swept, never hitscan. Never show a predicted impact point.
 - HUD stays minimal. The 3D view is a capped SubViewport; HUD and scope reticle draw at native resolution.
