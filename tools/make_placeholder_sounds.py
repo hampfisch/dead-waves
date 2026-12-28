@@ -68,4 +68,10 @@ for i in range(3):
     a = np.zeros(int(SR * .45)); put(a, norm(band(noise(.2), 60, 500)) * np.exp(-t(.2) * 26), 0, 1.2); k = np.linspace(0, 1, int(SR * .4)); put(a, voice(.4, lambda u: 150 + 12 * i - 50 * u, .06, .5, ((350, 750, 1), (1000, 1700, .5)), 70 + i) * np.minimum(1, k * 25) * (1 - k)**1.5, .03, .7); save(f"player_hurt_{i+1}", a, .7)
 d_ = 1.6; k = np.linspace(0, 1, int(SR * d_)); a = voice(d_, lambda u: 140 - 70 * u, .06, .8, ((300, 700, 1), (900, 1500, .4)), 90) * np.minimum(1, k * 20) * (1 - k)**1.6; put(a, norm(band(noise(.4), 50, 400)) * np.exp(-t(.4) * 14), .75, .9); save("player_death", a, .7, .2)
 a = np.zeros(int(SR * .7)); [put(a, click(f), at, g) for at, f, g in ((0, 380, 1.2), (.13, 1700, .5), (.17, 2100, .4), (.22, 1850, .5), (.27, 2300, .35), (.42, 520, 1.1))]; save("ammo_pickup", a, .5)
+# ---- milestone 5: asphalt steps, creaking wrecks
+for i in range(4):
+    a = np.zeros(int(SR * .26)); put(a, norm(band(noise(.05), 300, 1900 + 250 * i)) * np.exp(-t(.05) * 70), .01, 1.0); put(a, norm(band(noise(.09), 900, 4200)) * np.exp(-t(.09) * 45), .055, .45); put(a, np.sin(2 * np.pi * (95 + 8 * i) * t(.08)) * np.exp(-t(.08) * 45), .01, .6); save(f"step_road_{i+1}", a, .4)
+for i in range(3):
+    d_ = 1.8 + .4 * i; n = int(SR * d_); r = np.random.default_rng(80 + i); w = np.interp(np.arange(n), np.linspace(0, n, 14), r.uniform(-1, 1, 14)); ph = 2 * np.pi * np.cumsum(210 + 60 * i + 55 * w) / SR
+    stick = np.clip(np.sin(2 * np.pi * np.cumsum(17 + 9 * w) / SR), 0, 1)**4; a = sum(np.sin(ph * k_) / k_**.7 for k_ in (1, 2.31, 3.87, 5.2)) * stick * np.hanning(n); save(f"metal_creak_{i+1}", band(a, 150, 3800), .45, .1)
 print("SOUNDS", len(os.listdir(OUT)))

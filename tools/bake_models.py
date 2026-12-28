@@ -6,7 +6,11 @@ JOBS = {  # output: (source, objects to keep or None, target triangles)
     "boulder_a": ("namaqualand_boulder_03", None, 7000), "boulder_b": ("namaqualand_boulder_05", None, 5000),
     "boulder_c": ("namaqualand_boulder_06", None, 5000), "cliff": ("namaqualand_cliff_02", None, 26000),
     "rock": ("namaqualand_rocks_01", 1, 420), "stone": ("namaqualand_stones_01", 1, 160),
-    "bush": ("wild_rooibos_bush", 0, 2600), "branch": ("dry_branches_medium_01", 2, 900), "log": ("dead_quiver_trunk", None, 2200)}
+    "bush": ("wild_rooibos_bush", 0, 2600), "branch": ("dry_branches_medium_01", 2, 900), "log": ("dead_quiver_trunk", None, 2200),
+    "covered_car": ("covered_car", None, 9000), "tyre": ("old_tyre", None, 700), "barrel": ("barrel_03", None, 800), "barrier": ("concrete_road_barrier_02", None, 1600),
+    "ammo_crate": ("wooden_military_crate", None, 3500)}
+import sys
+if "--" in sys.argv: JOBS = {k: v for k, v in JOBS.items() if k in sys.argv[sys.argv.index("--") + 1:]}  # only the named ones
 os.makedirs(f"{ROOT}/assets/models/baked", exist_ok=True)
 for out, (src, pick, tris) in JOBS.items():
     bpy.ops.wm.read_factory_settings(use_empty=True)

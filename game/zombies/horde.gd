@@ -47,7 +47,7 @@ func setup(game: Game) -> void:
 		r.material.set_shader_parameter("grain", grain)
 	gore.setup(rig)
 	_far = Data.zombies.get_value("dust", "visible_from")
-	_dust = Gore.emitter(760, 3.6, Vector2(1.3, 3.0), 0.0, 0.0, Vector2(0.3, 1.7), 0.2, Color(1.0, 0.96, 0.88), 0.9)
+	_dust = Gore.emitter(760, 3.6, Vector2(1.3, 3.0), 0.0, 0.0, Vector2(0.3, 1.7), 0.2, Color(0.93, 0.80, 0.63), 0.85)
 	var m := (_dust.draw_pass_1 as QuadMesh).material as ShaderMaterial
 	m.set_shader_parameter("fade_near", _far)
 	add_child(_dust)
@@ -218,7 +218,7 @@ func _process(delta: float) -> void:
 	if _groan <= 0.0:
 		_groan = randf_range(0.7, 2.4)
 		var z: Zombie = _live.pick_random() if _live else null
-		if z and z.alive() and z.global_position.distance_to(eye) < 140.0:
+		if z and z.alive() and z.global_position.distance_to(eye) < 260.0:
 			Sfx.play_at("zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12, z.voice())
 	cost_ms = (Time.get_ticks_usec() - began) / 1000.0
 

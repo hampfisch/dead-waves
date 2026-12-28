@@ -2,7 +2,7 @@ class_name Crates
 extends Node3D
 ## Ammo crates: a fixed pool, moved to new spots before every wave.
 
-const SCENE := preload("res://assets/models/ammo_crate_standin.tscn")
+const SCENE := preload("res://assets/models/ammo_crate.tscn")
 
 var _game: Game
 var _road: PackedVector3Array

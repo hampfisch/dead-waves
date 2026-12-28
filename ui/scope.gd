@@ -11,6 +11,7 @@ var _edge := ColorRect.new()
 var _reticle := Control.new()
 var _query := PhysicsRayQueryParameters3D.new()
 var _distance := -1.0
+var focus := 200.0  ## smoothed distance looked at, in steps; the sun shadow is sharpest there
 var _clock := 0.0
 var _drawn_fov := 0.0
 
@@ -71,6 +72,10 @@ func _process(delta: float) -> void:
 		if z:
 			r = z
 		_distance = _query.from.distance_to(r.position) if r else -1.0
+		var want := clampf(_distance, 60.0, 430.0) if r else focus
+		if absf(want - focus) > 30.0:
+			focus = snappedf(want, 40.0)
+			game.focus_shadows(focus)
 	var shift := game.player.view_offset * -6.0 + Vector2(0, game.rifle._push * game.rifle._push * 0.05)
 	(_edge.material as ShaderMaterial).set_shader_parameter("aspect", size.x / size.y)
 	(_edge.material as ShaderMaterial).set_shader_parameter("shift", shift)

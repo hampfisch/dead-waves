@@ -23,7 +23,9 @@ void fragment() {
 	float drift = smoothstep(2.5, 4.0, abs(UV.x) + (broad - 0.5) * 3.4 + (fine - 0.5) * 1.2);
 	drift = max(drift, smoothstep(0.72, 0.9, broad * 0.75 + fine * 0.35) * 0.8);
 	drift = smoothstep(0.2, 0.6, drift + (0.5 - a.a) * 0.35);
-	ALBEDO = mix(col, s.rgb * sand_tint, drift);
+	// drifted sand is a hole in the asphalt that shows the real ground, so the edge matches it exactly
+	if (drift > 0.55 + (fine - 0.5) * 0.3) discard;
+	ALBEDO = mix(col, s.rgb * sand_tint, drift * 0.8);
 	NORMAL_MAP = vec3(mix(n.xy, vec2(0.5), drift), 1.0);
 	ROUGHNESS = mix(clamp(n.z, 0.55, 1.0), 0.95, drift);
 	SPECULAR = 0.35;

@@ -14,6 +14,7 @@ var controls_on := false
 var health := Health.new(Data.player)
 var down := 0.0  ## 1 = fallen over dead
 var horde: Horde
+var on_road := func(_at: Vector3) -> bool: return false  ## set by the game
 var speed_share := 0.0  ## 0 still, 1 walking pace or faster
 var _height := 1.8
 var _from := Vector3.ZERO
@@ -145,7 +146,7 @@ func _physics_process(delta: float) -> void:
 		_bob += delta * ground_speed / stride * PI
 		if _step > stride:
 			_step = 0.0
-			Sfx.play("step_sand", [-6.0, -14.0, -18.0][stance] + (4.0 if is_sprinting() else 0.0), 0.12)
+			Sfx.play("step_road" if on_road.call(global_position) else "step_sand", [-6.0, -14.0, -18.0][stance] + (4.0 if is_sprinting() else 0.0), 0.12)
 	_from = _to
 	_to = global_position + Vector3.UP * (_height - _v("body", "eye_below_top"))
 

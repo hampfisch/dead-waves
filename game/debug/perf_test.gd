@@ -59,6 +59,9 @@ func run_from_command_line() -> bool:
 		if arg.begins_with("--waveshots="):
 			_wave_shots(arg.get_slice("=", 1))
 			return true
+		if arg.begins_with("--worldshots="):
+			_world_shots(arg.get_slice("=", 1))
+			return true
 		if arg.begins_with("--typeshots="):
 			_type_shots(arg.get_slice("=", 1))
 			return true
@@ -780,14 +783,22 @@ func _crowd() -> void:
 	var h := game.horde
 	var p := game.player
 	print("CROWD %s" % Settings.preset)
-	for view: Array in [["swarm 3-20 m", 3.0, 20.0, 0.75, false], ["band 25-90 m", 25.0, 90.0, 0.5, false], ["scoped 5x, 60-160 m", 60.0, 160.0, 0.07, true]]:
+	for view: Array in [["swarm 3-20 m", 3.0, 20.0, 0.75, false], ["band 25-90 m", 25.0, 90.0, 0.5, false], ["scoped 5x, 60-160 m", 60.0, 160.0, 0.07, true],
+			["on the highway", 5.0, 70.0, 0.6, false], ["highway, scoped", 40.0, 150.0, 0.07, true]]:
 		game.restart()
 		p.health.god = true
 		p.pitch = -0.16 if not view[4] else -0.10
+		var yaw := 0.0
+		if "highway" in view[0]:  # looking down the longest row of wrecks
+			var road: PackedVector3Array = game.get_node("Desert/Road").get_meta("line")
+			var to := road[190] - road[130]
+			yaw = atan2(-to.x, -to.z)
+			p.place(road[130] + Vector3.UP * 0.4, yaw)
+			p.pitch = -0.04
 		game.rifle.zoom_index = 0
 		game.rifle.aim_override = view[4]
 		for i in 60:
-			h.spawn_around(lerpf(view[1], view[2], i / 60.0), lerpf(view[1], view[2], i / 60.0) + 1.0, 0.0, view[3])
+			h.spawn_around(lerpf(view[1], view[2], i / 60.0), lerpf(view[1], view[2], i / 60.0) + 1.0, yaw, view[3])
 		await _wait(1.0)
 		if view[4]:
 			_look_at(h._live[35].global_position + Vector3.UP)
@@ -1144,4 +1155,44 @@ func _balance(who: String, start_seed: int) -> void:
 				if goal.wounds.has(part):
 					h.hit({"collider": goal, "part": part, "damage": 26.0 if pistol else 100.0, "position": goal.part_position(part), "velocity": Vector3.FORWARD, "distance": gap})
 		print("%s: %s wave %d after %.0f min, score %s, lowest health per wave %s" % [skill[0], "died in" if p.health.is_dead() else "ALIVE at", w.wave, t / 60.0, Score.grouped(w.score.points), " ".join(log_)])
+	Sfx.quit_game()
+
+
+## The highway from the hill, up close, and through the scope with zombies between the wrecks.
+func _world_shots(folder: String) -> void:
+	DirAccess.make_dir_recursive_absolute(folder)
+	seed(9)
+	var p := game.player
+	game.restart()
+	p.health.god = true
+	var road: PackedVector3Array = game.get_node("Desert/Road").get_meta("line")
+	game.waves.clock = 1e6
+	for v: Array in [["hill_n", -0.12, -0.10], ["hill_e", -1.35, -0.12]]:
+		p.yaw = v[1]
+		p.pitch = v[2]
+		await _frames(50)
+		await _save(folder, v[0])
+	for v: Array in [["near_a", 125, 6.5, 14], ["near_b", 168, 7.5, 14], ["near_c", 222, -3.0, 16], ["near_d", 246, 8.0, -14]]:
+		var at := road[v[1]]
+		var goal := road[v[1] + v[3]]
+		var side := (goal - at).normalized().cross(Vector3.UP)
+		var from := at + side * float(v[2])
+		p.place(Vector3(from.x, Ground.height(from.x, from.z) + 0.4, from.z), 0.0)
+		await _frames(20)
+		_look_at(goal + Vector3.UP * 0.7)
+		await _frames(40)
+		await _save(folder, v[0])
+	p.place(game.spawn, 0.0)
+	for v: Array in [["scope_a", 95, 2], ["scope_b", 130, 1], ["scope_c", 60, 3]]:
+		game.horde.clear_all()
+		for i in 5:
+			var q := road[v[1]] + Vector3(randf_range(-7, 7), 0, randf_range(-7, 7))
+			if not game.horde.paths.blocked(q.x, q.z):
+				game.horde.spawn(q, game.horde.types[i % 3])
+		game.rifle.zoom_index = v[2]
+		game.rifle.aim_override = true
+		for f in 70:
+			_look_at(road[v[1]] + Vector3.UP * 0.8)
+			await get_tree().process_frame
+		await _save(folder, v[0])
 	Sfx.quit_game()

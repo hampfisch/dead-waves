@@ -11,6 +11,8 @@ const SUN_ELEVATION := 49.8
 var wind := Wind.new(Data.wind)
 var playing := false
 var spawn := Vector3.ZERO
+var _road: PackedVector3Array
+var _creak := 6.0
 var hud: Hud  ## set before the level enters the tree; lives outside the 3D view
 
 @onready var player: Player = $Player
@@ -52,6 +54,8 @@ func _ready() -> void:
 	bullets.horde = horde
 	player.horde = horde
 	horde.struck_player.connect(_on_struck)
+	_road = $Desert/Road.get_meta("line")
+	player.on_road = func(at: Vector3) -> bool: return _road_distance(at) < 3.1
 	crates.setup(self)
 	waves.setup(self)
 	hud.setup(self)
@@ -65,8 +69,6 @@ func _apply_quality() -> void:
 	var vp := get_viewport()
 	vp.scaling_3d_scale = Settings.graphics("render_scale")
 	RenderingServer.directional_shadow_atlas_set_size(Settings.graphics("shadow_size"), true)
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if Settings.graphics("shadow_splits") == 4 \
-			else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	environment.ssao_enabled = Settings.graphics("ambient_occlusion")
 	environment.glow_enabled = Settings.graphics("glow")
 	shimmer.visible = Settings.graphics("heat_shimmer")
@@ -76,7 +78,16 @@ func _apply_quality() -> void:
 
 ## Looking through the scope needs detail far away in a narrow cone; otherwise only nearby.
 func _on_scope_changed(scoped: bool) -> void:
-	sun.directional_shadow_max_distance = 520.0 if scoped else float(Settings.graphics("shadow_distance"))
+	if scoped:
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		focus_shadows(hud.scope.focus)
+	else:
+		sun.directional_shadow_max_distance = Settings.graphics("shadow_distance")
+		sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if Settings.graphics("shadow_splits") == 4 \
+				else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		sun.directional_shadow_split_1 = 0.1
+		sun.directional_shadow_split_2 = 0.2
+		sun.directional_shadow_split_3 = 0.5
 	var reach: float = Settings.graphics("scrub_distance")
 	for mmi: MultiMeshInstance3D in $Desert/Scatter.get_children():
 		var share: float = mmi.get_meta("range")
@@ -85,8 +96,36 @@ func _on_scope_changed(scoped: bool) -> void:
 	hud.scope.set_active(scoped)
 
 
+func _road_distance(at: Vector3) -> float:
+	var best := 1e9
+	for p in _road:
+		best = minf(best, Vector2(p.x - at.x, p.z - at.z).length_squared())
+	return sqrt(best)
+
+
+## The wrecks groan in the wind now and then, from somewhere along the road.
+func _creak_wrecks(delta: float) -> void:
+	_creak -= delta * (0.5 + wind.speed / 8.0)
+	if _creak > 0.0 or not playing:
+		return
+	_creak = randf_range(5.0, 14.0)
+	var from := _road[randi() % _road.size()]
+	if from.distance_to(player.global_position) < 170.0:
+		Sfx.play_at("metal_creak", from + Vector3.UP, 0.0, 0.15)
+
+
+## Through the scope a thin slice of the world fills the view, so one shadow map is spent on just that slice.
+func focus_shadows(distance: float) -> void:
+	var reach := minf(distance + 220.0, 520.0)
+	sun.directional_shadow_max_distance = reach
+	sun.directional_shadow_split_1 = maxf(distance - 35.0, 12.0) / reach
+	sun.directional_shadow_split_2 = (distance + 35.0) / reach
+	sun.directional_shadow_split_3 = (distance + 110.0) / reach
+
+
 func _process(delta: float) -> void:
 	wind.advance(delta)
+	_creak_wrecks(delta)
 	Sfx.set_loop_volume(lerpf(-26.0, -11.0, wind.speed / 9.0))
 	var mat: ShaderMaterial = (shimmer.mesh as QuadMesh).material
 	var across := player.camera.global_basis.x.dot(wind.velocity)
@@ -103,9 +142,11 @@ func _on_hit(info: Dictionary) -> void:
 		effects.mark(info.position, info.normal, info.collider)
 		Sfx.play_at("steel_hit", info.position, 6.0)
 	else:
-		var rock: bool = info.collider.name == "RockBody"
-		effects.impact(info.position, info.normal, "rock" if rock else "sand", info.velocity)
-		Sfx.play_at("rock_hit" if rock else "sand_hit", info.position, 4.0)
+		var what: String = {"RockBody": "rock", "MetalBody": "steel"}.get(info.collider.name, "sand")
+		effects.impact(info.position, info.normal, what, info.velocity)
+		if what == "steel":
+			effects.mark(info.position, info.normal, info.collider)
+		Sfx.play_at(what + "_hit", info.position, 4.0)
 
 
 func _on_struck(damage: float, from: Vector3) -> void:

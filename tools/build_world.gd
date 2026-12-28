@@ -9,7 +9,12 @@ const OUT := "res://world/terrain/"
 const CELL := 64.0
 ## kind: [visible distance multiplier, casts shadow, has collision]
 const KINDS := {"cliff": [0.0, true, "mesh"], "boulder_a": [0.0, true, "hull"], "boulder_b": [0.0, true, "hull"], "boulder_c": [0.0, true, "hull"],
-	"rock": [0.45, false, ""], "stone": [0.2, false, ""], "bush": [1.0, true, ""], "branch": [0.5, true, ""], "log": [0.0, true, "hull"]}
+	"rock": [0.45, false, ""], "stone": [0.2, false, ""], "bush": [1.0, true, ""], "branch": [0.5, true, ""], "log": [0.0, true, "hull"],
+	"covered_car": [0.0, true, "hull"], "tyre": [0.8, true, ""], "barrel": [0.0, true, "hull"], "barrier": [0.0, true, "hull"],
+	"sedan": [0.0, true, "mesh"], "hatch": [0.0, true, "mesh"], "suv": [0.0, true, "mesh"], "pickup": [0.0, true, "mesh"], "van": [0.0, true, "mesh"], "bus": [0.0, true, "mesh"]}
+const WRECKS := ["sedan", "hatch", "suv", "pickup", "van", "bus"]
+## Objects that ring when shot. They get their own body, named MetalBody.
+const METAL := ["sedan", "hatch", "suv", "pickup", "van", "bus", "covered_car", "barrel"]
 
 var heights: PackedFloat32Array
 var world_root := Node3D.new()
@@ -45,7 +50,7 @@ func _tex(n: String) -> Texture2D:
 
 
 func _materials() -> void:
-	for m: Array in [["terrain", ["sand", "gravel", "rock"]], ["road", ["asphalt", "sand"]], ["far_land", ["rock", "sand"]]]:
+	for m: Array in [["wreck", ["steel", "sand"]], ["terrain", ["sand", "gravel", "rock"]], ["road", ["asphalt", "sand"]], ["far_land", ["rock", "sand"]]]:
 		var mat := ShaderMaterial.new()
 		mat.shader = load("res://world/shaders/%s.gdshader" % m[0])
 		for layer: String in m[1]:
@@ -136,10 +141,18 @@ func _far(size: Array) -> void:
 	_add(mi)
 
 
+func _ground(x: float, z: float) -> float:
+	var ix := floori(x + HALF)
+	var iz := floori(z + HALF)
+	var fx := x + HALF - ix
+	var fz := z + HALF - iz
+	return lerpf(lerpf(h(ix, iz), h(ix + 1, iz), fx), lerpf(h(ix, iz + 1), h(ix + 1, iz + 1), fx), fz)
+
+
 func _road(points: Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var across := [-3.9, -2.0, 0.0, 2.0, 3.9]
+	var across := [-4.2, -2.1, 0.0, 2.1, 4.2]
 	for i in points.size():
 		var p := Vector3(points[i][0], points[i][2] + 0.05, points[i][1])
 		var q0: Array = points[maxi(i - 1, 0)]
@@ -148,7 +161,9 @@ func _road(points: Array) -> void:
 		var side := Vector3(-dir.z, 0, dir.x)
 		for c: float in across:
 			st.set_uv(Vector2(c, i * 2.0))
-			st.add_vertex(p + side * c - Vector3(0, 0.02 * absf(c) if absf(c) < 3.0 else 0.2, 0))
+			var v := p + side * c
+			v.y = maxf(_ground(v.x, v.z), minf(v.y, _ground(v.x, v.z) + 0.06)) + 0.045  # lies on the ground, never cuts into it
+			st.add_vertex(v)
 	for i in points.size() - 1:
 		for c in 4:
 			var a := i * 5 + c
@@ -175,12 +190,16 @@ func _scatter(kinds: Dictionary) -> void:
 	var body := StaticBody3D.new()
 	body.name = "RockBody"
 	_add(body)
+	var metal := StaticBody3D.new()
+	metal.name = "MetalBody"
+	_add(metal)
+	var under: Array[Transform3D] = []
 	for kind: String in KINDS:
-		var glb: Node = load("res://assets/models/baked/%s.glb" % kind).instantiate()
+		var glb: Node = load("res://assets/models/%s/%s.glb" % ["wrecks" if kind in WRECKS else "baked", kind]).instantiate()
 		var src: MeshInstance3D = glb.find_children("*", "MeshInstance3D", true, false)[0]
 		var mesh: Mesh = src.mesh.duplicate()
 		for s in mesh.get_surface_count():
-			mesh.surface_set_material(s, _prop_material(kind, mesh.surface_get_material(s).duplicate()))
+			mesh.surface_set_material(s, load(OUT + "wreck_material.tres") if kind in WRECKS else _prop_material(kind, mesh.surface_get_material(s).duplicate()))
 		var path := "res://assets/models/baked/%s_mesh.res" % kind
 		ResourceSaver.save(mesh, path, ResourceSaver.FLAG_COMPRESS)
 		mesh = load(path)
@@ -191,30 +210,41 @@ func _scatter(kinds: Dictionary) -> void:
 		elif info[2] == "mesh":
 			shape = mesh.create_trimesh_shape()
 		var cells := {}
+		var paints := {}
 		for p: Array in kinds[kind]:
 			var up := Vector3(p[5] * 0.8 + p[7], 1, p[6] * 0.8 + p[8]).normalized()
 			var b := Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, p[3])
+			if kind == "tyre":
+				b = b * Basis(Vector3.RIGHT, PI / 2.0)
 			if kind == "log":
 				b = b * Basis(Vector3.RIGHT, 0.0)
 			var t := Transform3D(b.scaled_local(Vector3.ONE * float(p[4])), Vector3(p[0], p[1], p[2]))
 			var key := Vector2i(floori(p[0] / CELL), floori(p[2] / CELL))
 			cells.get_or_add(key, []).append(t)
+			if kind in WRECKS:
+				paints.get_or_add(key, []).append(Color(p[9], p[10], p[11]))
+			if kind in WRECKS or kind == "covered_car":
+				var size := mesh.get_aabb().size
+				under.append(Transform3D(Basis(Quaternion(Vector3.UP, up)) * Basis(Vector3.UP, p[3]).scaled_local(Vector3(size.x * 1.75, 1.0, size.z * 1.3)), Vector3(p[0], p[1] + 0.17, p[2])))
 			if shape:
 				var cs := CollisionShape3D.new()
 				cs.shape = shape
 				cs.transform = t
-				_add(cs, body)
+				_add(cs, metal if kind in METAL else body)
 		for key: Vector2i in cells:
 			var centre := Vector3((key.x + 0.5) * CELL, 0, (key.y + 0.5) * CELL)
 			centre.y = cells[key][0].origin.y
 			var mm := MultiMesh.new()
 			mm.transform_format = MultiMesh.TRANSFORM_3D
+			mm.use_custom_data = kind in WRECKS
 			mm.mesh = mesh
 			mm.instance_count = cells[key].size()
 			for i in mm.instance_count:
 				var t: Transform3D = cells[key][i]
 				t.origin -= centre
 				mm.set_instance_transform(i, t)
+				if mm.use_custom_data:
+					mm.set_instance_custom_data(i, paints[key][i])
 			var mmi := MultiMeshInstance3D.new()
 			mmi.multimesh = mm
 			mmi.position = centre
@@ -223,6 +253,28 @@ func _scatter(kinds: Dictionary) -> void:
 			mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if info[1] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			_add(mmi, holder)
 		glb.free()
+	_contact(under)
+
+
+## One draw call for the soft shade under all vehicles.
+func _contact(under: Array[Transform3D]) -> void:
+	var quad := QuadMesh.new()
+	quad.orientation = PlaneMesh.FACE_Y
+	var mat := ShaderMaterial.new()
+	mat.shader = load("res://world/shaders/contact.gdshader")
+	mat.render_priority = -60
+	quad.material = mat
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = quad
+	mm.instance_count = under.size()
+	for i in under.size():
+		mm.set_instance_transform(i, under[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.name = "WreckShade"
+	mmi.multimesh = mm
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_add(mmi)
 
 
 func _prop_material(kind: String, m: BaseMaterial3D) -> BaseMaterial3D:
@@ -235,6 +287,8 @@ func _prop_material(kind: String, m: BaseMaterial3D) -> BaseMaterial3D:
 		m.albedo_color = Color(2.3, 2.15, 1.75)
 	elif kind in ["branch", "log"]:
 		m.albedo_color = Color(1.0, 0.94, 0.86)
+	elif kind in ["covered_car", "tyre", "barrel", "barrier"]:
+		m.albedo_color = Color(0.9, 0.87, 0.82)
 	elif kind == "rock":
 		m.albedo_color = Color(0.72, 0.74, 0.72)
 	else:

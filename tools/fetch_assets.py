@@ -6,7 +6,8 @@ UA = {"User-Agent": "asset-fetcher"}
 LAYERS = ["sandy_gravel", "gravelly_sand", "rock_face_03", "asphalt_01", "rusty_metal_02"]
 MODELS = {"namaqualand_boulder_03": "2k", "namaqualand_boulder_05": "2k", "namaqualand_boulder_06": "2k",
           "namaqualand_cliff_02": "2k", "namaqualand_rocks_01": "1k", "namaqualand_stones_01": "1k",
-          "dry_branches_medium_01": "1k", "wild_rooibos_bush": "1k", "dead_quiver_trunk": "1k"}
+          "dry_branches_medium_01": "1k", "wild_rooibos_bush": "1k", "dead_quiver_trunk": "1k",
+          "covered_car": "2k", "old_tyre": "1k", "barrel_03": "1k", "concrete_road_barrier_02": "1k", "wooden_military_crate": "1k"}
 SKY = "qwantani_noon_puresky"
 
 def get(url):

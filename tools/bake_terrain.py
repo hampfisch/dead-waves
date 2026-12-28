@@ -160,6 +160,35 @@ place("bush", 5200, smooth(-.15, .5, fbm(X / 75, Z / 75, 3, 121)) * smooth(440, 
 place("branch", 420, .2 + .8 * gravel, .8, 1.6, -.02, 5, 6, tilt=.1)
 place("log", 26, np.ones_like(H) * (E4 < 420), .8, 1.3, .02, 8, 16, keep=1.4, tilt=.1)
 
+# ---------- the highway: wrecks in clusters, scrap around them (own generator, so the rocks stay put) ----------
+wr = np.random.default_rng(77); P2 = path[inside]; seg = np.r_[0, np.cumsum(np.hypot(*np.diff(P2, axis=0).T))]
+SIZE = {"sedan": 4.8, "hatch": 4.2, "suv": 5.0, "pickup": 5.6, "van": 5.5, "bus": 10.9, "covered_car": 4.4}
+for k in list(SIZE) + ["tyre", "barrel", "barrier"]: scatter[k] = []
+parked = []
+def put(kind, along, off, turn, sink=.0, scale=1., on_road=False):
+    x = np.interp(along, seg, P2[:, 0]); z = np.interp(along, seg, P2[:, 1]); x2, z2 = np.interp(along + 1, seg, P2[:, 0]), np.interp(along + 1, seg, P2[:, 1])
+    dx, dz = x2 - x, z2 - z; l = np.hypot(dx, dz); dx, dz = dx / l, dz / l; x += -dz * off; z += dx * off; half = SIZE.get(kind, 1.) / 2
+    if any(np.hypot(x - a, z - b) < half * .92 + c + .5 for a, b, c in parked) or max(abs(x), abs(z)) > 412: return False
+    parked.append((x, z, half * .92 if half > 1 else .5)); y = sample(H, x, z) + (.05 if on_road and abs(off) < 3.4 else 0) - sink
+    scatter[kind].append([x, y, z, np.arctan2(-dx, -dz) + turn, scale, -sample(gx, x, z), -sample(gz, x, z), 0., 0.] + PAINTS[wr.integers(len(PAINTS))]); return True
+PAINTS = [[.42, .42, .40], [.30, .06, .045], [.09, .15, .24], [.48, .44, .34], [.10, .10, .10], [.20, .26, .20], [.36, .26, .12], [.50, .50, .50]]
+small = ["sedan", "hatch", "suv", "pickup", "van", "sedan", "suv", "covered_car"]
+def turned(): return wr.choice([0, np.pi]) + wr.normal(0, .16)
+put("bus", 262, 1.2, .52, .16, on_road=True); put("bus", 505, -2.6, np.pi - .20, .16, on_road=True)
+for centre, count, spread in ((205, 5, 26), (268, 6, 24), (345, 8, 30), (440, 6, 26), (505, 5, 26), (610, 3, 30)):  # pile-ups
+    made = tries = 0
+    while made < count and tries < 60:
+        tries += 1; off = wr.choice([-1.8, 1.8, -5.6, 5.8, 0.]); made += put(wr.choice(small), centre + wr.normal(0, spread * .5), off + wr.normal(0, .35), turned() + (wr.normal(0, .9) if wr.random() < .35 else 0), .10, on_road=True)
+for a in np.arange(25, seg[-1] - 20, 31.):  # and strays in between
+    if wr.random() < .62: put(wr.choice(small), a + wr.uniform(-9, 9), wr.choice([-1.8, 1.8, 6.2, -6.4]), turned(), .10, on_road=True)
+cars = [p for p in parked if p[2] > 1.2]
+for kind, count, sink, lo, hi in (("tyre", 46, .02, .9, 1.1), ("barrel", 22, .03, .95, 1.05)):
+    for _ in range(count): put(kind, wr.choice([205, 268, 345, 440, 505, wr.uniform(30, seg[-1] - 30)]) + wr.normal(0, 18), wr.choice([-1, 1]) * wr.uniform(2.5, 8.5), wr.uniform(0, 6.28), sink, wr.uniform(lo, hi))
+for a0_, side in ((232, 1), (398, -1), (556, 1)):  # abandoned roadblocks
+    for k in range(5): put("barrier", a0_ + k * .5, side * (-3.4 + k * 1.75), np.pi / 2 + wr.normal(0, .12), .04, on_road=True)
+for k in ("bush", "branch", "log", "boulder_a", "boulder_b", "boulder_c"): scatter[k] = [p for p in scatter[k] if all(np.hypot(p[0] - a, p[2] - b) > c + 1. for a, b, c in parked)]
+print("WRECKS", {k: len(scatter[k]) for k in scatter if k in SIZE or k in ("tyre", "barrel", "barrier")}, "road length", seg[-1].round())
+
 # ---------- baked occlusion (sky visibility + rock contact) ----------
 ao = np.ones_like(H)
 for rad in (3, 8, 20, 48):
@@ -175,6 +204,9 @@ for kind, rad in (("cliff", 9.), ("boulder_a", 1.7), ("boulder_b", .75), ("bould
         d = np.hypot(X[j0:j1, i0:i1] - x, Z[j0:j1, i0:i1] - z)
         ao[j0:j1, i0:i1] *= .5 + .5 * smooth(rad * sc * .6, w, d)
 
+for x, z, c in cars:
+    i0, i1, j0, j1 = [int(np.clip(v, 0, N)) for v in (x + HALF - 6, x + HALF + 7, z + HALF - 6, z + HALF + 7)]
+    ao[j0:j1, i0:i1] *= .62 + .38 * smooth(c * .5, c + 1.6, np.hypot(X[j0:j1, i0:i1] - x, Z[j0:j1, i0:i1] - z))
 rock = np.clip(smooth(27, 36, slope) * smooth(430, 400, E4) + smooth(.8, 1.15, outcrop + fbm(X / 17, Z / 17, 3, 131) * .35) * smooth(420, 390, E4) * smooth(12, 24, dist), 0, 1)
 control = np.dstack([gravel, rock, smooth(12, 4.5, dist), ao])
 
