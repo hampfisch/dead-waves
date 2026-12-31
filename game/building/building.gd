@@ -1,19 +1,21 @@
 class_name Building
 extends Node3D
-## The abandoned block of three storeys, each smaller than the one below, with a deck on top: its shell, the bought barriers, and the floor plan zombies walk by.
-## The plan (world/building/layout.json) comes from the same script as the model: tools/make_building.py.
+## One building one can walk through: its shell, the bought barriers if it has any, and the floor plan zombies walk by.
+## Two of them: the old brick works, three storeys with a deck on top and an engine hall (tools/make_building.py, world/building/layout.json)
+## and the shot-up church across the highway (tools/make_church.py, world/building/church.json). Model and plan come from the same script.
 ## Positions with an l in front are relative to the building. Stairs t runs 0 to 4, one for each corner passed.
 
 const CELL := 0.5
-const REACH := Vector2(19.0, 12.0)  ## the plan covers this much around the middle, with an apron outside the walls
-const COLS := 76
-const ROWS := 48
-const LEVELS := 4  ## three floors and the observation deck
-const STAIRS := 3  ## one barrier at the foot of each
+const STAIRS := 3  ## stairs of the first building, with a barrier at the foot of each
 const BODY := 0.3  ## room a zombie needs beside a wall
 const FENCE := 32  ## physics layer that stops only the player: handrails and turrets
 
-var opened := [false, false, false]
+var reach := Vector2(19.0, 12.0)  ## the plan covers this much around the middle, with an apron outside the walls
+var cols := 76
+var rows := 48
+var levels := 4  ## floors one can stand on, the open top included
+var wide := 0.0  ## nothing of the plan is farther from the middle than this
+var opened: Array[bool] = []
 var plan: Dictionary
 var _game: Game
 var _solid: Array[PackedByteArray] = []
@@ -29,30 +31,47 @@ var _q: float
 var _stairs := PackedInt32Array()
 var _barriers: Array[Node3D] = []
 var _labels: Array[Label3D] = []
-var _falling := PackedFloat32Array([-1, -1, -1])
-var _free := PackedByteArray([0, 0, 0])  ## the same as opened, for the other core
-var _floors: Array[Rect2] = []  ## what each level covers, terraces included
-var _rooms: Array[Rect2] = []  ## inside the outer walls of each storey
+var _falling := PackedFloat32Array()
+var _lane := 0.75  ## half the width of the stairs
+var _free := PackedByteArray()  ## the same as opened, for the other core
+var _floors: Array[Array] = []  ## what each level covers, terraces included: a list of rectangles
+var _rooms: Array[Array] = []  ## inside the outer walls of each storey
+var _wings: Array[Rect2] = []  ## rooms on the ground floor outside the main walls: the engine hall
+var _middle := Vector2.ZERO  ## where the middle of the plan lies, when it reaches further to one side
 var _changed := false
 var _note := ""
 var _note_t := 0.0
 
 
-func setup(game: Game) -> void:
+func setup(game: Game, file := "layout") -> void:
 	_game = game
-	plan = JSON.parse_string(FileAccess.get_file_as_string("res://world/building/layout.json"))
+	plan = JSON.parse_string(FileAccess.get_file_as_string("res://world/building/%s.json" % file))
 	_half = Vector2(plan.half[0], plan.half[1])
 	_storey = plan.storey
 	_w = plan.well_half
 	_q = _w - float(plan.flight)
+	_lane = float(plan.flight) * 0.5
+	levels = plan.floors.size()
+	if plan.has("reach"):
+		reach = Vector2(plan.reach[0], plan.reach[1])
+		cols = int(reach.x * 2.0 / CELL)
+		rows = int(reach.y * 2.0 / CELL)
+	if plan.has("middle"):
+		_middle = Vector2(plan.middle[0], plan.middle[1])
+	if plan.has("wings"):
+		_wings = _rects(plan.wings)
+	wide = reach.length() + _middle.length()
 	for w: Array in plan.wells:
 		_wells.append(Vector3(w[0], w[1], w[2]))
 	for s: float in plan.stairs:
 		_stairs.append(int(s))
+		opened.append(not plan.has("barrier"))
+		_free.append(1 if opened[-1] else 0)
+		_falling.append(-1.0)
 	for r: Array in plan.floors:
-		_floors.append(Rect2(-r[0], -_half.y, r[0] * 2.0, _half.y + r[1]))
+		_floors.append(_rects(r))
 	for r: Array in plan.storeys:
-		_rooms.append(Rect2(-r[0], -_half.y, r[0] * 2.0, _half.y + r[1]))
+		_rooms.append(_rects(r))
 	var x: float = plan.at[0]
 	var z: float = plan.at[1]
 	position = Vector3(x, Ground.height(x, z) + 0.06, z)
@@ -62,21 +81,44 @@ func setup(game: Game) -> void:
 	_at = position
 	_build()
 	_plan_floors()
-	var shut := Rect2(-_half, _half * 2.0).grow(1.0)
-	game.horde.paths.close(func(p: Vector2) -> bool: return shut.has_point(_turned(p.x, p.y)))
-	for k in STAIRS:
-		_make_barrier(k)
+	var shut: Array[Rect2] = [Rect2(-_half, _half * 2.0).grow(1.0)]
+	for r in _wings:
+		shut.append(r.grow(1.0))
+	for r: Array in plan.get("yard", []):
+		shut.append(Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]).grow(0.6))
+	game.horde.paths.close(func(p: Vector2) -> bool: return _in(shut, _turned(p.x, p.y)))
+	if plan.has("barrier"):
+		for k in _stairs.size():
+			_make_barrier(k)
+
+
+## A level's shape in the plan: half its length and how far south it reaches, or a list of rectangles x, z, x, z.
+func _rects(r: Array) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if r and r[0] is Array:
+		for q: Array in r:
+			out.append(Rect2(q[0], q[1], q[2] - q[0], q[3] - q[1]))
+	else:
+		out.append(Rect2(-r[0], -_half.y, r[0] * 2.0, _half.y + r[1]))
+	return out
+
+
+static func _in(rects: Array, p: Vector2) -> bool:
+	for r: Rect2 in rects:
+		if r.has_point(p):
+			return true
+	return false
 
 
 func _build() -> void:
-	var glb: Node3D = load("res://assets/models/building/building.glb").instantiate()
+	var glb: Node3D = load("res://assets/models/building/%s.glb" % plan.get("model", "building")).instantiate()
 	add_child(glb)
-	var mat := material()
+	var mat := material(plan.get("shader", "building"))
 	for n: MeshInstance3D in glb.find_children("*", "MeshInstance3D", true, false):
-		if n.name in ["Walls", "Rails"]:
+		if n.name in ["Walls", "Rails", "Metal"]:
 			var body := StaticBody3D.new()
-			body.name = "RockBody" if n.name == "Walls" else "Fence"
-			body.collision_layer = 1 if n.name == "Walls" else FENCE
+			body.name = {"Walls": "RockBody", "Rails": "Fence", "Metal": "MetalBody"}[String(n.name)]
+			body.collision_layer = FENCE if n.name == "Rails" else 1
 			body.collision_mask = 0
 			var cs := CollisionShape3D.new()
 			cs.shape = n.mesh.create_trimesh_shape()
@@ -87,7 +129,10 @@ func _build() -> void:
 			n.free()
 		else:
 			n.material_override = mat
-	_blood_trail()
+			if n.name == "Fine":
+				n.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if plan.get("model", "building") == "building":
+		_blood_trail()
 	_skirt()
 
 
@@ -109,7 +154,11 @@ func _skirt() -> void:
 	body.name = "Skirt"
 	body.collision_layer = FENCE
 	body.collision_mask = 0
-	for side: Array in [[Vector3(0, 0, _half.y), 0.0, _half.x], [Vector3(0, 0, -_half.y), PI, _half.x], [Vector3(_half.x, 0, 0), PI / 2, _half.y], [Vector3(-_half.x, 0, 0), -PI / 2, _half.y]]:
+	var sides := [[Vector3(0, 0, _half.y), 0.0, _half.x], [Vector3(0, 0, -_half.y), PI, _half.x], [Vector3(_half.x, 0, 0), PI / 2, _half.y], [Vector3(-_half.x, 0, 0), -PI / 2, _half.y]]
+	for r in _wings:  # not through the main building's own floor: both are level there
+		var m := r.get_center()
+		sides.append_array([[Vector3(m.x, 0, r.end.y), 0.0, r.size.x * 0.5], [Vector3(m.x, 0, r.position.y), PI, r.size.x * 0.5], [Vector3(r.position.x, 0, m.y), -PI / 2, r.size.y * 0.5]])
+	for side: Array in sides:
 		var cs := CollisionShape3D.new()
 		var ramp := ConvexPolygonShape3D.new()
 		var l: float = side[2]
@@ -121,9 +170,9 @@ func _skirt() -> void:
 	add_child(body)
 
 
-static func material() -> ShaderMaterial:
+static func material(shader := "building") -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load("res://world/shaders/building.gdshader")
+	m.shader = load("res://world/shaders/%s.gdshader" % shader)
 	for t in ["sand", "rock", "asphalt", "steel"]:
 		m.set_shader_parameter(t + "_ah", load("res://assets/textures/%s_albedo_height.png" % t))
 	for t: String in ["plaster", "brick"]:
@@ -136,7 +185,7 @@ static func material() -> ShaderMaterial:
 func _process(delta: float) -> void:
 	_note_t -= delta
 	var me := _game.player.global_position
-	for k in STAIRS:
+	for k in _barriers.size():
 		if _falling[k] >= 0.0:
 			_falling[k] += delta / float(Data.building.get_value("barriers", "fall_seconds"))
 			var f := minf(_falling[k], 1.0)
@@ -193,7 +242,7 @@ func _make_barrier(k: int) -> void:
 ## The E key. Returns false when no closed barrier is at hand.
 func use() -> bool:
 	var me := _game.player.global_position
-	for k in STAIRS:
+	for k in _barriers.size():
 		var b := _barriers[k].global_position
 		if opened[k] or absf(b.y - me.y) > 1.5 or Vector2(b.x - me.x, b.z - me.z).length() > float(Data.building.get_value("barriers", "reach")):
 			continue
@@ -226,7 +275,7 @@ func _body(k: int) -> CollisionShape3D:
 
 
 func reset() -> void:
-	for k in STAIRS:
+	for k in _barriers.size():
 		opened[k] = false
 		_falling[k] = -1.0
 		_barriers[k].visible = true
@@ -241,48 +290,57 @@ func settle() -> void:
 	if not _changed:
 		return
 	_changed = false
-	for k in STAIRS:
+	for k in _barriers.size():
 		_free[k] = 1 if opened[k] else 0
 
 
 # ---------------------------------------------------------------- the floor plan
 
 func _plan_floors() -> void:
-	for level in LEVELS:
+	for level in levels:
 		var bytes := PackedByteArray()
-		bytes.resize(COLS * ROWS)
+		bytes.resize(cols * rows)
 		_solid.append(bytes)
 		var g := AStarGrid2D.new()
-		g.region = Rect2i(0, 0, COLS, ROWS)
+		g.region = Rect2i(0, 0, cols, rows)
 		g.cell_size = Vector2(CELL, CELL)
-		g.offset = Vector2(CELL, CELL) * 0.5 - REACH
+		g.offset = Vector2(CELL, CELL) * 0.5 - reach + _middle
 		g.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
 		g.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 		g.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
 		g.update()
 		_grids.append(g)
 		var t: float = plan.wall
-		if level:
-			var room := _floors[level].grow(-t - BODY)
-			for i in COLS * ROWS:
+		if plan.has("walls"):  # drawn wall by wall; past the edge of a floor nobody can stand
+			for i in cols * rows:
+				var c := _centre(i)
+				if level and not (_in(_floors[level], c + Vector2(BODY, BODY)) and _in(_floors[level], c - Vector2(BODY, BODY)) and _in(_floors[level], c + Vector2(BODY, -BODY)) and _in(_floors[level], c - Vector2(BODY, -BODY))):
+					bytes[i] = 1
+					g.set_point_solid(Vector2i(i % cols, i / cols))
+			_solid[level] = bytes
+			for r: Array in plan.walls[level]:
+				_fill(level, Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]).grow(BODY), true)
+		elif level:
+			var room: Rect2 = _floors[level][0].grow(-t - BODY)
+			for i in cols * rows:
 				if not room.has_point(_centre(i)):
 					bytes[i] = 1
-					g.set_point_solid(Vector2i(i % COLS, i / COLS))
+					g.set_point_solid(Vector2i(i % cols, i / cols))
 			_solid[level] = bytes
-		if level < _rooms.size():
-			var a := _rooms[level]
+		if level < _rooms.size() and plan.has("openings"):
+			var a: Rect2 = _rooms[level][0]
 			for r: Rect2 in [Rect2(a.position, Vector2(a.size.x, t)), Rect2(a.position.x, a.end.y - t, a.size.x, t), Rect2(a.position, Vector2(t, a.size.y)), Rect2(a.end.x - t, a.position.y, t, a.size.y)]:
 				_fill(level, r.grow(BODY), true)
 			for o: Array in plan.openings[level]:
 				var hole := Rect2(o[0], o[1], o[2] - o[0], o[3] - o[1])
 				_fill(level, hole.grow_individual(-BODY, BODY, -BODY, BODY) if hole.size.x > hole.size.y else hole.grow_individual(BODY, -BODY, BODY, -BODY), false)
-		for r: Array in plan.solid[level]:
+		for r: Array in plan.solid[level] if plan.has("solid") else []:
 			_fill(level, Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]).grow(BODY), true)
 		# the corner where stairs start or arrive stays open towards its door
 		for w in _wells.size():
-			if (level < STAIRS and _stairs[level] == w) or (level > 0 and _stairs[level - 1] == w):
+			if (level < _stairs.size() and _stairs[level] == w) or (level > 0 and _stairs[level - 1] == w):
 				var c := _corner(w, 0)
-				_fill(level, Rect2(c - Vector2(0.95 if _wells[w].z > 0.0 else 0.45, 0.95), Vector2(1.4, 2.45)), false)
+				_fill(level, Rect2(c - Vector2(_lane + 0.2 if _wells[w].z > 0.0 else 0.45, _lane + 0.2), Vector2(_lane + 0.65, 2.0 * _lane + 0.95)), false)
 	_changed = true
 	settle()
 
@@ -293,29 +351,30 @@ func block(level: int, r: Rect2) -> void:
 
 
 func _centre(i: int) -> Vector2:
-	return Vector2((i % COLS + 0.5) * CELL, (i / COLS + 0.5) * CELL) - REACH
+	return Vector2((i % cols + 0.5) * CELL, (i / cols + 0.5) * CELL) - reach + _middle
 
 
 func _fill(level: int, r: Rect2, blocked: bool) -> void:
-	for i in COLS * ROWS:
+	for i in cols * rows:
 		if r.has_point(_centre(i)):
 			_solid[level][i] = 1 if blocked else 0
-			_grids[level].set_point_solid(Vector2i(i % COLS, i / COLS), blocked)
+			_grids[level].set_point_solid(Vector2i(i % cols, i / cols), blocked)
 
 
 func _cell(p: Vector2) -> Vector2i:
-	return Vector2i(clampi(int((p.x + REACH.x) / CELL), 0, COLS - 1), clampi(int((p.y + REACH.y) / CELL), 0, ROWS - 1))
+	var q := p - _middle + reach
+	return Vector2i(clampi(int(q.x / CELL), 0, cols - 1), clampi(int(q.y / CELL), 0, rows - 1))
 
 
 func _shut(level: int, p: Vector2) -> bool:
 	var c := _cell(p)
-	return _solid[level][c.y * COLS + c.x] != 0
+	return _solid[level][c.y * cols + c.x] != 0
 
 
 ## Middle of stair corner i of a well.
 func _corner(w: int, i: int) -> Vector2:
 	var c := _wells[w]
-	var m := _w - 0.75
+	var m := _w - _lane
 	var o: Vector2 = [Vector2(m, m), Vector2(m, -m), Vector2(-m, -m), Vector2(-m, m)][i % 4]
 	return Vector2(c.x + c.z * o.x, c.y + o.y)
 
@@ -359,8 +418,8 @@ func _footing(p: Vector2, y: float) -> Vector3:
 		var t := _round(w, p)
 		var best := Vector3(INF, -1, 0)
 		var lowest := Vector3(INF, -1, 0)
-		for level in LEVELS:
-			var starts := level < STAIRS and _stairs[level] == w
+		for level in levels:
+			var starts := level < _stairs.size() and _stairs[level] == w
 			var ends := level > 0 and _stairs[level - 1] == w
 			var here := Vector3(level * _storey, -1, level)
 			if ends and t != 0.0 and not (starts and t > 0.0):
@@ -372,8 +431,8 @@ func _footing(p: Vector2, y: float) -> Vector3:
 			if here.x < lowest.x:
 				lowest = here
 		return best if best.x != INF else lowest
-	for level in range(clampi(floori(top / _storey), 0, LEVELS - 1), -1, -1):
-		if _floors[level].has_point(p):  # past the edge of a terrace the next one below counts
+	for level in range(clampi(floori(top / _storey), 0, levels - 1), -1, -1):
+		if _in(_floors[level], p):  # past the edge of a terrace the next one below counts
 			return Vector3(level * _storey, -1, level)
 	return Vector3(-0.06, -1, 0)
 
@@ -389,13 +448,23 @@ func _turned(x: float, z: float) -> Vector2:
 
 ## Close enough that the plan here knows better than the desert's grid.
 func near(x: float, z: float) -> bool:
-	var p := _turned(x, z)
-	return absf(p.x) < REACH.x - 0.3 and absf(p.y) < REACH.y - 0.3
+	var p := _turned(x, z) - _middle
+	return absf(p.x) < reach.x - 0.3 and absf(p.y) < reach.y - 0.3
 
 
 func inside(p: Vector3) -> bool:
 	var q := _local(p)
-	return absf(q.x) < _half.x and absf(q.y) < _half.y
+	return _within(q, 0.0)
+
+
+## Inside the outer walls on the ground, or this much outside them.
+func _within(q: Vector2, more: float) -> bool:
+	if absf(q.x) < _half.x + more and absf(q.y) < _half.y + more:
+		return true
+	for r in _wings:
+		if r.grow(more).has_point(q):
+			return true
+	return false
 
 
 ## Under a roof, not on a terrace or the deck.
@@ -403,7 +472,7 @@ func indoors(p: Vector3) -> bool:
 	var q := _local(p)
 	var f := _footing(q, p.y - _at.y)
 	var level := int(f.z if f.y < 0.0 else f.y)
-	return level < _rooms.size() and _rooms[level].has_point(q)
+	return level < _rooms.size() and _in(_rooms[level], q)
 
 
 func floor_at(x: float, z: float, y: float) -> float:
@@ -450,7 +519,7 @@ func route(paths: Paths, from: Vector3, to: Vector3) -> PackedVector2Array:
 	if far_a and far_b:
 		return paths.find(flat_from, flat_to)
 	if far_a:
-		if absf(b.x) > _half.x or absf(b.y) > _half.y:
+		if not _within(b, 0.0):
 			out = paths.find(flat_from, flat_to)
 			if out[-1] != flat_to:
 				out.append(flat_to)
@@ -462,7 +531,7 @@ func route(paths: Paths, from: Vector3, to: Vector3) -> PackedVector2Array:
 		return out
 	if far_b:
 		var door := _door(b, a if fa.y < 0.0 and fa.z == 0.0 else _corner(_stairs[0], 0))
-		if absf(a.x) < _half.x + 0.3 and absf(a.y) < _half.y + 0.3:
+		if _within(a, 0.3):
 			_walk(out, a, fa, door, Vector3(0, -1, 0))
 			out.append_array(paths.find(_world(door), flat_to))
 			return out
@@ -482,7 +551,7 @@ func walk_length(a: Vector2, fa: Vector3, b: Vector2, fb: Vector3) -> float:
 		var p := a; a = b; b = p
 		var f := fa; fa = fb; fb = f
 		var h := ha; ha = hb; hb = h
-	var flight := 8.0 * (_w - 0.75)
+	var flight := 8.0 * (_w - _lane)
 	if fa.y >= 0.0 and fa.y == fb.y:
 		return (fb.z - fa.z) * 0.25 * flight
 	var length := (hb - ha) * flight
@@ -507,6 +576,13 @@ func footing(p: Vector3) -> Vector3:
 
 func _world(p: Vector2) -> Vector2:
 	return Vector2(_cos * p.x + _sin * p.y + _at.x, -_sin * p.x + _cos * p.y + _at.z)
+
+
+## The place in front of the door that suits a trip from outside to `to`.
+func way_in(from: Vector3, to: Vector3) -> Vector2:
+	var b := _local(to)
+	var fb := _footing(b, to.y - _at.y)
+	return _world(_door(_local(from), b if fb.y < 0.0 and fb.z == 0.0 else _corner(_stairs[0], 0)))
 
 
 ## The way in that makes the shortest trip.
@@ -606,9 +682,9 @@ func _open_near(level: int, p: Vector2) -> Vector2i:
 	for y in range(-4, 5):
 		for x in range(-4, 5):
 			var q := c + Vector2i(x, y)
-			if q.x < 0 or q.y < 0 or q.x >= COLS or q.y >= ROWS or _solid[level][q.y * COLS + q.x]:
+			if q.x < 0 or q.y < 0 or q.x >= cols or q.y >= rows or _solid[level][q.y * cols + q.x]:
 				continue
-			var d := _centre(q.y * COLS + q.x).distance_squared_to(p)
+			var d := _centre(q.y * cols + q.x).distance_squared_to(p)
 			if d < least:
 				least = d
 				best = q

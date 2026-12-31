@@ -32,7 +32,7 @@ var _dust: GPUParticles3D
 var _game: Game
 var _far: float
 var tank: Tank
-var building: Building
+var buildings: Buildings
 var turrets: Turrets
 var _beat := 0.016  ## how long a frame takes lately
 var _numbers := {}
@@ -123,23 +123,19 @@ func _choose(z: Zombie, player: Vector3) -> void:
 		return
 	var at := z.global_position
 	var before := z.quarry
-	var here := Vector2.ZERO
-	var foot := Vector3(0, -1, 0)
-	if building:
-		here = building._local(at)
-		if building.near(at.x, at.z):
-			foot = building.footing(at)
+	var home := buildings.at(at.x, at.z)
 	var nearest := Vector2(at.x - player.x, at.z - player.z).length()
-	if building and absf(at.y - player.y) > 1.0 and building.near(player.x, player.z):
-		nearest = building.walk_length(here, foot, building._local(player), building.footing(player))
+	var house := buildings.at(player.x, player.z) if absf(at.y - player.y) > 1.0 else null
+	if house:
+		nearest = buildings.walk_length(at, home, house, house._local(player), house.footing(player))
 	nearest *= 0.85 if not before else 1.0  # a little loyal, so nobody dithers in the middle
 	z.quarry = null
 	for t in turrets.up_now:
 		var loyal := 0.85 if t == before else 1.0
 		var p := t.node.position
 		var d := Vector2(at.x - p.x, at.z - p.z).length() * loyal
-		if d < nearest and building and absf(at.y - p.y) > 1.0 and building.near(p.x, p.z):
-			d = maxf(d, building.walk_length(here, foot, t.local, t.foot) * loyal)
+		if d < nearest and t.house and absf(at.y - p.y) > 1.0:
+			d = maxf(d, buildings.walk_length(at, home, t.house, t.local, t.foot) * loyal)
 		if d < nearest:
 			nearest = d
 			z.quarry = t
@@ -220,12 +216,13 @@ func out_of_sight(z: Zombie) -> bool:
 
 ## True where a zombie at height y cannot go.
 func stops(x: float, z: float, y: float) -> bool:
-	return building.stops(x, z, y) if building and building.near(x, z) else paths.blocked(x, z)
+	var b := buildings.at(x, z)
+	return b.stops(x, z, y) if b else paths.blocked(x, z)
 
 
 ## No wall between a zombie and somebody it wants to hit.
 func open_between(a: Vector3, b: Vector3) -> bool:
-	if not building or not building.near(a.x, a.z):
+	if not buildings.at(a.x, a.z):
 		return true
 	_ray.from = a + Vector3.UP * 1.1
 	_ray.collision_mask = 1
@@ -314,7 +311,7 @@ func _process(delta: float) -> void:
 			continue
 		if turrets and z.alive() and ((i + _tick) % 8 == 0 or (z.quarry and not z.quarry.up)):
 			_choose(z, target)
-		if not think and d > 25.0 and not (building and building.near(p.x, p.z)) \
+		if not think and d > 25.0 and not buildings.at(p.x, p.z) \
 				and not (tank and absf(p.x - tank.global_position.x) < 14.0 and absf(p.z - tank.global_position.z) < 14.0) \
 				and z.coast(delta, interval):
 			pass  # far off: it glides on and thinks again in a moment
@@ -374,8 +371,7 @@ func _find_ways() -> void:
 			if z.alive() and z.life == _asked_life[i]:
 				z.path = _ways[i]
 				z.measure()
-	if building:
-		building.settle()
+	buildings.settle()
 	_asked.clear()
 	_asked_life.clear()
 	var from := PackedVector3Array()
@@ -404,7 +400,7 @@ func _find_ways() -> void:
 func _search_ways(from: PackedVector3Array, goals: PackedVector3Array) -> void:
 	for i in from.size():
 		var to := goals[i]
-		_ways[i] = building.route(paths, from[i], to) if building else paths.find(Vector2(from[i].x, from[i].z), Vector2(to.x, to.z))
+		_ways[i] = buildings.route(paths, from[i], to)
 
 
 func _exit_tree() -> void:

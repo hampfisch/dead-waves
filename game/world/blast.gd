@@ -261,7 +261,7 @@ func explode(at: Vector3, normal: Vector3, from: Vector3) -> void:
 	var rules := _game.tank.drive
 	for z in _game.horde.living():
 		var d := z.flat().distance_to(Vector2(at.x, at.z))
-		if absf(z.global_position.y - at.y) > (2.6 if _game.building.near(at.x, at.z) else 7.0):  # floors stop the blast
+		if absf(z.global_position.y - at.y) > (2.6 if _game.buildings.at(at.x, at.z) else 7.0):  # floors stop the blast
 			continue
 		var damage := rules.blast_damage(d)
 		if damage > 0.0:

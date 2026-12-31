@@ -138,7 +138,7 @@ func mend_turrets() -> void:
 
 
 func places() -> PackedStringArray:
-	return ["Start", "Building", "Deck", "Tank"]
+	return ["Start", "Building", "Deck", "Church", "Belfry", "Tank"]
 
 
 func take_to(where: String) -> void:
@@ -155,6 +155,12 @@ func take_to(where: String) -> void:
 		"Deck":
 			at = b.spot([4.0, -4.6, 0.0, 3]) + Vector3.UP * 0.1
 			facing = b.rotation.y - PI / 2.0
+		"Church":
+			at = _game.church.spot([0.0, 19.0, 0.0, 0]) + Vector3.UP * 0.3
+			facing = _game.church.rotation.y
+		"Belfry":
+			at = _game.church.spot([0.6, 9.8, 0.0, 4]) + Vector3.UP * 0.1
+			facing = _game.church.rotation.y + PI
 		"Tank":
 			var side := _game.tank.global_basis.x
 			var p := _game.tank.global_position + side * 3.6

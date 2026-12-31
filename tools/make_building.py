@@ -1,4 +1,5 @@
-"""Builds the abandoned block of three storeys, each smaller than the one below, so every roof is a terrace; its barrier and the auto turret, and writes the floor plan the zombies walk by.
+"""Builds the old brick works (user, 30 Dec 2026: brick, a more interesting shape, a water tower and a parking lot next door): three storeys, each smaller than
+the one below, so every roof is a terrace; the engine hall with its sawtooth roof, chimney, water tower, parking lot; its barrier and the auto turret, and writes the floor plan the zombies walk by.
 Run: Blender -b --factory-startup -P tools/make_building.py   then: tools/run.sh 100 --headless --import
 Everything below is in game axes: x east, y up, z south, metres from the middle of the building at floor level.
 Second UV: x = material number / 8, y = baked light. Shader: world/shaders/building.gdshader (KIND) and tank.gdshader for the turret."""
@@ -6,7 +7,9 @@ import bpy, bmesh, math, os, sys, json, numpy as np
 from mathutils import Vector, Matrix, Euler, noise
 from mathutils.geometry import tessellate_polygon
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); OUT = f"{ROOT}/assets/models/building"
-OUTER, INNER, STEP, RAW, REBAR, WOOD, DARK, GLASS, PAINTED, BRICK = range(10)
+sys.path.append(f"{ROOT}/tools"); import masonry
+OUTER, INNER, STEP, RAW, REBAR, WOOD, DARK, GLASS, PAINTED, BRICK, ASPHALT, BLUE, WHITE = range(13)
+KINDS = "OUTER INNER STEP RAW REBAR WOOD DARK GLASS PAINTED BRICK ASPHALT BLUE WHITE".split()
 X, Z, H, T, W = 15., 8., 3.6, .3, 3.0     # half length, half depth, storey height, slab and wall thickness, half size of a stairwell
 AT = [85.3, -134.1]; YAW = -1.0015          # where it stands on the map, and how far it is turned: its front looks at the highway
 rng = np.random.default_rng(5); U = lambda a, b: float(rng.uniform(a, b))
@@ -21,6 +24,9 @@ B = lambda x, y, z: Vector((x, -z, y))
 class Part:
     def __init__(s): s.bm = bmesh.new(); s.k = s.bm.faces.layers.int.new("kind")
 VIS = [Part() for _ in range(N + 1)]; COL = Part(); RAIL = Part(); UNUSED = Part()  # old window posts: still drawn, so the dice fall as before and the floor plan stays
+HALL = [-27., -8., -15., 4.]                 # the engine hall: x0, z0, x1, z1
+HAL = Part(); YARD = Part(); FINE = Part()  # the hall; what stands outside; small things without shadows
+_hair = np.random.default_rng(3)
 WINDOWS = []; TORN = []                     # openings to dress up at the end: (storey, outline, frame)
 def solid(p, pts, faces, kinds):
     """A closed body from points in game axes; its faces are turned outwards."""
@@ -57,6 +63,7 @@ def plate(p, outline, holes, frame, thick, kinds):
         at += m
     solid(p, pts, faces, ks)
 def box(p, a, b, kind, turn=None):
+    if p not in (COL, RAIL): e = float(_hair.uniform(.001, .005)); a, b = [min(a[i], b[i]) - e for i in range(3)], [max(a[i], b[i]) + e for i in range(3)]  # pieces that touch never end in one plane: that flickers
     pts = [(x, y, z) for x in (a[0], b[0]) for y in (a[1], b[1]) for z in (a[2], b[2])]
     if turn is not None: c = [(a[i] + b[i]) / 2 for i in range(3)]; m = Euler(turn).to_matrix(); pts = [tuple(m @ Vector([q[i] - c[i] for i in range(3)]) + Vector(c)) for q in pts]
     solid(p, pts, [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], [kind] * 6)
@@ -86,24 +93,28 @@ def bars(p, hole, frame, n):
     for i in rng.choice(len(hole), min(n, len(hole)), replace=False):
         u, v = hole[i]; cu = sum(q[0] for q in hole) / len(hole); cv = sum(q[1] for q in hole) / len(hole); d = Vector((cu - u, cv - v)).normalized() * U(.25, .6); w = U(.08, .22)
         rod(p, [frame(u - d.x * .2, v - d.y * .2, w), frame(u + d.x * .5, v + d.y * .5, w + U(-.05, .05)), frame(u + d.x, v + d.y - U(0, .2), w + U(-.25, .25))], .011, REBAR, 4)
+def arched(h):
+    """A tall window's outline with a flat arch on top."""
+    if len(h) != 4 or h[2][1] - h[0][1] < 1: return h
+    (a, b), (c, d) = h[0], h[2]; m, w = (a + c) / 2, (c - a) / 2; return [(a, b), (c, b)] + [(m + w * math.cos(t), d + .27 * math.sin(t)) for t in np.linspace(0, math.pi, 11)]
 # ---- outer walls: one letter per bay. w window, x blown out, X blown out down to the floor, s solid, h high slit, d door
 SOUTH = ["hhhhs" "dwXws", "wxsdwwxXws", "wswdwxsXww"]   # west to east. d and X lead out onto the terraces
 NORTH = ["shhhh" "swdww", "swxwwswwxw", "wwsxwwxsww"]
-EAST = ["wwwXs", "wxsw", "wsx"]; WEST = ["shshs", "xwsw", "xsw"]  # north to south
+EAST = ["wwwXs", "wxsw", "wsx"]; WEST = ["shdhs", "xwsw", "xsw"]  # north to south
 OPEN = [[] for _ in range(N)]               # holes in the outer walls one can walk through, per storey
 def facade(k, plan, L, frame, cut=None):
     n = len(plan); bay = 2 * L / n; holes = []; ragged = []
     for i, c in enumerate(plan):
         m = -L + (i + .5) * bay
         if cut and cut(m + bay * .5) < H - .05: continue
-        if c == "w": h = [(m - .78, .95), (m + .78, .95), (m + .78, 2.55), (m - .78, 2.55)] if rng.random() < .55 else jag(m - .92, .85, m + .92, 2.7, .13, .4)
+        if c == "w": h = [(m - .78, .95), (m + .78, .95), (m + .78, 2.45), (m - .78, 2.45)] if rng.random() < .55 else jag(m - .92, .85, m + .92, 2.7, .13, .4)
         elif c == "h": h = [(m - .7, 2.25), (m + .7, 2.25), (m + .7, 2.85), (m - .7, 2.85)]
         elif c == "x": h = jag(m - bay * .46, .32, m + bay * .46, 3.05, .24); ragged.append(h)
         elif c in "Xd": w = 1.35 if c == "X" else 1.05; h = None
         else: continue
         if h: holes.append(h)
         else: ragged.append((m - w, m + w, c))
-    top = [(L, H), (-L, H)] if not cut else [(u, min(H, cut(u)) - (U(0, .3) if cut(u) < H else 0)) for u in np.arange(L, -L - .01, -.4)]
+    top = [(L, H - .006), (-L, H - .006)] if not cut else [(u, min(H, cut(u)) - (U(0, .3) if cut(u) < H else 0)) for u in np.arange(L, -L - .01, -.4)]
     # openings that reach the floor are notches in the bottom edge
     base = [(-L, 0)]
     for r in sorted([q for q in ragged if isinstance(q, tuple)]):
@@ -112,7 +123,7 @@ def facade(k, plan, L, frame, cut=None):
     base += [(L, 0)]
     for q in ragged:
         if isinstance(q, tuple): a_, b_ = frame(q[0], 0, -.25), frame(q[1], 0, T + .25); OPEN[k].append([min(a_[0], b_[0]), min(a_[2], b_[2]), max(a_[0], b_[0]), max(a_[2], b_[2])])
-    for p in (VIS[k], COL): plate(p, base + top, holes, lambda u, v, w: frame(u, v + k * H, w), T, (OUTER, INNER, BRICK))
+    for p in (VIS[k], COL): plate(p, base + top, [arched(h) for h in holes], lambda u, v, w: frame(u, v + k * H, w), T, (OUTER, INNER, BRICK))
     f_ = lambda u, v, w: frame(u, v + k * H, w)
     for h in holes: (WINDOWS if len(h) == 4 else TORN).append((k, h, f_))
     TORN.append((k, base[1:-1], f_)) if len(base) > 2 else None
@@ -138,8 +149,8 @@ for k in range(N):
         if k: LEDGES.append((k, a, b))
 # low walls round the terraces and the deck, with gaps to shoot through
 def parapet(k, L, frame, gaps, kind=OUTER, start=None):
-    lo = -L if start is None else start; n = max(3, round((L - lo) / .5)); top = [(u, 1.02 - (.60 if any(a < u < b for a, b in gaps) else 0) - U(0, .07)) for u in np.linspace(L, lo, n)]
-    for p in (VIS[k], COL): plate(p, [(lo, -.3 if start is None else -.02), (L, -.3 if start is None else -.02)] + top, [], lambda u, v, w: frame(u, v + k * H, w), T, (OUTER, kind, RAW))
+    L -= .005; lo = -L if start is None else start; n = max(3, round((L - lo) / .5)); top = [(u, 1.02 - (.60 if any(a < u < b for a, b in gaps) else 0) - U(0, .07)) for u in np.linspace(L, lo, n)]
+    for p in (VIS[k], COL): plate(p, [(lo, -.3 if start is None else -.02), (L, -.3 if start is None else -.02)] + top, [], lambda u, v, w: frame(u, v + k * H, w + .005), T - .010, (OUTER, kind, RAW))
 (s0, n0, e0, w0), (s1, n1, e1, w1), (s2, n2, e2, w2) = frames(0), frames(1), frames(2)
 parapet(1, s0[1], s0[0], [(-12, -10.6), (-6, -4.4), (-.5, 1.2), (4.5, 6), (9.5, 11)]); parapet(2, s1[1], s1[0], [(-12.6, -11), (-9, -7.6), (-2.2, -.6), (3, 4.4), (10, 11.6)])
 for k, (e_, w_), g in ((1, (e0, w0), (5.4, 6.8)), (2, (e1, w1), (1.6, 2.8))):  # the terraces' two ends, from the wall behind them to the front
@@ -256,6 +267,24 @@ def fbox(k, f, a, b, kind, turn=None):
     p, q = f(*a), f(*b); box(VIS[k], [min(p[i], q[i]) for i in range(3)], [max(p[i], q[i]) for i in range(3)], kind, turn)
 def shard(k, f, pts, w, kind=GLASS):
     n = len(pts); solid(VIS[k], [f(u, v, w) for u, v in pts] + [f(u, v, w + .005) for u, v in pts], [tuple(range(n)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], [kind] * (n + 2))
+def wedge(p, f, pts, w0, w1, kind):
+    n = len(pts); solid(p, [f(u, v, w0) for u, v in pts] + [f(u, v, w1) for u, v in pts], [tuple(range(n)), tuple(range(n, 2 * n))] + [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], [kind] * (n + 2))
+def slab(p, f, a, b, kind, col=False):
+    for q in ((p, COL) if col else (p,)): x, y = f(*a), f(*b); box(q, [min(x[i], y[i]) for i in range(3)], [max(x[i], y[i]) for i in range(3)], kind)
+for k in range(N):  # brick piers between the windows, and a row of bricks standing out under every ledge
+    for row, (f, L) in zip((SOUTH, NORTH, EAST, WEST), frames(k)):
+        plan = row[k]; n = len(plan); bay = 2 * L / n; y = k * H
+        for i in range(n + 1):
+            near = plan[max(0, i - 1):i + 1]; u = -L + i * bay; u = min(max(u, -L + .262), L - .262)
+            if (set(near) & set("xX") and 0 < i < n) or (row is WEST and k == 0): continue
+            slab(VIS[k], f, (u - .24, y + .002, -.13), (u + .24, y + 3.05, .02), OUTER); slab(VIS[k], f, (u - .28, y + .002, -.17), (u + .28, y + .34, .035), RAW); slab(VIS[k], f, (u - .28, y + 3.02, -.17), (u + .28, y + 3.12, .035), RAW)
+        if row is WEST and k == 0: continue
+        for u in np.arange(-L + .2, L - .1, .36):
+            if rng.random() < .93: slab(FINE, f, (u - .09, y + 3.12, -.082), (u + .09, y + 3.30, .02), BRICK)
+f = s0[0]  # the entrance: a stone frame with a gable, as wide as the door
+for u in (.18, 2.82): slab(VIS[0], f, (u - .26, 0, -.24), (u + .26, 2.62, .02), RAW, True); slab(VIS[0], f, (u - .32, 2.55, -.30), (u + .32, 2.72, .02), RAW)
+slab(VIS[0], f, (-.22, 2.72, -.27), (3.22, 3.10, .02), RAW, True); wedge(VIS[0], f, [(-.34, 3.10), (3.34, 3.10), (1.5, 4.02)], -.31, -.12, RAW); wedge(VIS[0], f, [(.45, 3.20), (2.55, 3.20), (1.5, 3.76)], -.33, -.30, BRICK)
+for x, z in ((-14.78, -7.78), (14.78, -7.78), (-14.78, .58), (14.78, .58)): box(VIS[N], (x - .30, N * H - .3, z - .30), (x + .30, N * H + 1.32, z + .30), OUTER); box(VIS[N], (x - .37, N * H + 1.32, z - .37), (x + .37, N * H + 1.44, z + .37), RAW)
 for k, a, b in LEDGES:  # the ledges came down in pieces
     i = 0 if b[0] - a[0] > 1 else 2; at_ = a[i]
     while at_ < b[i] - .05:
@@ -276,7 +305,13 @@ for k, h, f in TORN:  # half bricks sticking out of every torn edge
             if rng.random() < .72: fbox(k, f, (u - l, v - .032, w), (u + l, v + .032, w + .11), BRICK, None if rng.random() < .8 else (U(-.12, .12), U(-.2, .2), U(-.12, .12)))
 for q, (k, h, f) in enumerate(WINDOWS):
     (a, b), (c, d) = h[0], h[2]; tall = d - b > 1; m = (a + c) / 2; bar = lambda u0, v0, u1, v1, w=.13: fbox(k, f, (u0, v0, w), (u1, v1, w + .05), PAINTED if q % 3 else WOOD)
-    fbox(k, f, (a - .16, d + .03, -.15), (c + .16, d + .13, .02), RAW)  # a hood against the sun
+    if tall:  # a flat brick arch, the gap under it boarded in
+        arc = arched(h)[2:]; n_ = len(arc) - 1
+        shard(k, f, arc, .10, PAINTED if q % 3 else WOOD)
+        for i in range(n_):
+            (u0, v0), (u1, v1) = arc[i], arc[i + 1]; out = lambda u, v: (m + (u - m) * 1.30, d + (v - d) * 1.30 + .20 * math.sqrt(max(0, 1 - ((u - m) / (c - m))**2)))
+            if rng.random() < .94: wedge(VIS[k], f, [(u0, v0), (u1, v1), out(u1, v1), out(u0, v0)], -.05 - .012 * (i % 2), .03, BRICK)
+    else: fbox(k, f, (a - .16, d + .03, -.10), (c + .16, d + .18, .02), RAW)
     for e in ((a, b, a + .05, d), (c - .05, b, c, d), (a, b, c, b + .05), (a, d - .05, c, d)):
         if rng.random() < .85: bar(*e)
     if not tall:
@@ -303,12 +338,152 @@ def drain(f, u, lo, hi):
         if y1 - y0 < .2: continue
         rod(VIS[k], [f(u, y0, -.20), f(u + U(-.015, .015), (y0 + y1) / 2, -.20), f(u, y1, -.20)], .055, PAINTED, 8)
         for y in (y0 + .3, (y0 + y1) / 2): rod(VIS[k], [f(u, y, -.20), f(u, y + .07, -.20)], .07, PAINTED, 8); fbox(k, f, (u - .02, y + .02, -.2), (u + .02, y + .05, .02), REBAR)
-drain(s0[0], -14.55, .3, 3.3); drain(s0[0], 3.05, .3, 3.3); drain(n0[0], -2.95, .3, 10.6); drain(n0[0], 7.6, 3.7, 10.6); drain(e0[0], -7.2, .3, 3.3); drain(w0[0], 7.2, .3, 3.3); drain(s1[0], -14.55, 3.7, 7.); drain(s2[0], 14.55, 7.3, 10.6); drain(e1[0], -5.4, 3.7, 7.)
+drain(s0[0], -14.55, .3, 3.3); drain(s0[0], 3.05, .3, 3.3); drain(n0[0], -2.95, .3, 10.6); drain(n0[0], 7.6, 3.7, 10.6); drain(e0[0], -7.2, .3, 3.3); drain(s1[0], -14.55, 3.7, 7.); drain(s2[0], 14.55, 7.3, 10.6); drain(e1[0], -5.4, 3.7, 7.)
 for k in range(N):
-    for (f, L), n in zip(frames(k), (3, 4, 2, 2)):
+    for (f, L), n in zip(frames(k), (3, 4, 2, 2)[:3 if k == 0 else 4]):
         for i in range(n):
             a = U(-L, L * .3); b = min(a + U(2.5, 6), L); y = (k + 1) * H - .42; rod(VIS[k], [f(u, y - 1.1 * U(.7, 1) * (1 - ((u - (a + b) / 2) / ((b - a) / 2))**2) * .35, -.05) for u in np.linspace(a, b, 9)], .010, DARK, 4)
         u = U(-L, L * .5); y = (k + 1) * H - U(.2, .5); rod(VIS[k], [f(u, y, -.03), f(u + U(-.1, .1), y - U(.8, 1.5), -.07), f(u + U(-.2, .2), y - U(2, 2.8), -.05)], .010, DARK, 4)
+# ---- the engine hall: one high room with a sawtooth roof, brick on all sides, open to the yard, the back and the lobby
+hx0, hz0, hx1, hz1 = HALL; TOOTH = 4.; LOW, HIGH = 4.75, 6.75; rng = np.random.default_rng(21)
+saw = [(hx1 - .004, 0), (hx1 - .004, LOW + .22)]
+for i in (2, 1, 0): x = hx0 + i * TOOTH; saw += [(x + .02, HIGH + .22), (x, HIGH + .22)] + ([(x - .01, LOW + .22)] if i else [])
+def bow(m, y0, hw, spring, rise): return [(m - hw, y0), (m + hw, y0)] + [(m + hw * math.cos(t), spring + rise * math.sin(t)) for t in np.linspace(0, math.pi, 15)]
+def rag(x0, y0, x1, y1): return jag(x0, y0, x1, y1, .2, .33)
+def hall_wall(f, line, wins, gates, blasts):
+    """gates: notches in the bottom edge, given as (middle, half width, spring, rise, torn)."""
+    foot = []
+    for m, hw, sp, ri, torn_ in sorted(gates):
+        arc = [(m + hw * math.cos(t), sp + ri * math.sin(t)) for t in np.linspace(math.pi, 0, 13)]
+        if torn_: arc = [(u + U(-.16, .16), v + U(-.2, .16)) for u, v in arc]
+        foot += [(m - hw, 0)] + arc + [(m + hw, 0)]
+        if torn_: TORN2.append(([(m - hw, 0)] + arc + [(m + hw, 0)], f))
+    for q in (HAL, COL): plate(q, [(line[0][0], 0)] + foot + line[1:], [w[0] for w in wins] + blasts, f, T, (OUTER, OUTER, BRICK))
+    for h in blasts: TORN2.append((h, f)); bars(HAL, h, f, 7)
+    for h, (m, y0, hw, sp, ri) in wins + [(None, (m, None, hw, sp, ri)) for m, hw, sp, ri, t_ in gates if not t_]:
+        arc = [(m + hw * math.cos(t), sp + ri * math.sin(t)) for t in np.linspace(0, math.pi, 15)]; g = (hw + .26) / hw
+        for i in range(14):
+            (u0, v0), (u1, v1) = arc[i], arc[i + 1]; e = lambda u, v: (m + (u - m) * g, sp + (v - sp) * (ri + .28) / ri)
+            if rng.random() < .95: wedge(HAL, f, [(u0, v0), (u1, v1), e(u1, v1), e(u0, v0)], -.055 - .012 * (i % 2), .03, BRICK)
+        wedge(HAL, f, [(m - .13, sp + ri - .02), (m + .13, sp + ri - .02), (m + .19, sp + ri + .40), (m - .19, sp + ri + .40)], -.12, .02, RAW)
+        if y0 is None: [slab(HAL, f, (m + s_ * (hw + .22) - .2, 0, -.10), (m + s_ * (hw + .22) + .2, .9, .02), RAW) for s_ in (-1, 1)]; continue
+        slab(HAL, f, (m - hw - .14, y0 - .16, -.12), (m + hw + .14, y0, .04), RAW)
+        high = lambda u: sp + ri * math.sqrt(max(0, 1 - ((u - m) / hw)**2))  # iron glazing bars, most panes gone
+        us = np.linspace(m - hw, m + hw, 6); vs = np.arange(y0, sp + ri, .52)
+        for u in us[1:-1]:
+            if rng.random() < .85: slab(HAL, f, (u - .018, y0, .13), (u + .018, high(u) if rng.random() < .8 else U(y0 + .8, sp), .165), REBAR)
+        for v in vs[1:]:
+            w_ = hw if v < sp else hw * math.sqrt(max(0, 1 - ((v - sp) / ri)**2))
+            if rng.random() < .85: slab(HAL, f, (m - w_, v - .018, .135), (m + w_, v + .018, .160), REBAR)
+        for a, b in zip(us, us[1:]):
+            for c_, d_ in zip(vs, vs[1:]):
+                if d_ < min(high(a), high(b)) and rng.random() < .30: x = U(.4, 1); wedge(FINE, f, [(a, c_), (b, c_), (b, c_ + (d_ - c_) * x), (a, c_ + (d_ - c_) * U(.4, 1))], .143, .149, GLASS)
+TORN2 = []; win = lambda m, y0=1.0, hw=1.0, sp=3.0, ri=.62: (bow(m, y0, hw, sp, ri), (m, y0, hw, sp, ri))
+hall_wall(lambda u, v, w: (u, v, hz1 - w), [(hx0, 0)] + saw, [win(-25), win(-17.2)], [(-21., 1.7, 2.7, 1.0, False)], [rag(-26.4, 4.7, -25.4, 5.5)])
+hall_wall(lambda u, v, w: (u, v, hz0 + w), [(hx0, 0)] + saw, [win(-25), win(-16.6, hw=.8)], [(-21.4, 1.5, 1.9, .9, True)], [])
+hall_wall(lambda u, v, w: (hx0 + w, v, u), [(hz0 + T, 0), (hz1 - T, 0), (hz1 - T, LOW), (hz0 + T, LOW)], [win(-5.4), win(-2.), win(1.4)], [], [])
+for f, us in ((lambda u, v, w: (u, v, hz1 - w), (-26.74, -23.35, -18.65, -15.3)), (lambda u, v, w: (u, v, hz0 + w), (-26.74, -23.6, -19.2, -15.3)), (lambda u, v, w: (hx0 + w, v, u), (-7.72, -3.7, -.3, 3.72))):
+    for u in us: slab(HAL, f, (u - .25, 0, -.14), (u + .25, 4.45, .02), OUTER); slab(HAL, f, (u - .30, 0, -.18), (u + .30, .4, .035), RAW); slab(HAL, f, (u - .30, 4.42, -.18), (u + .30, 4.54, .035), RAW)
+for h, f in TORN2:
+    for (u0, v0), (u1, v1) in zip(h, h[1:]):
+        for t in np.arange(0, 1, .16 / max(.05, math.hypot(u1 - u0, v1 - v0))):
+            u, v = u0 + (u1 - u0) * t, round((v0 + (v1 - v0) * t) / .075) * .075; w = [.02, .15][int(rng.integers(2))]; l = U(.05, .12)
+            if rng.random() < .7 and v > .06: slab(HAL, f, (u - l, v - .032, w), (u + l, v + .032, w + .11), BRICK)
+plate(HAL, [(hx0 + .15, hz0 + .15), (hx1 + .14, hz0 + .15), (hx1 + .14, hz1 - .15), (hx0 + .15, hz1 - .15)], [], lambda u, v, w: (u, -.004 - w, v), .7, (STEP, RAW, RAW)); box(COL, (hx0 + .15, -.7, hz0 + .15), (hx1 + .14, 0, hz1 - .15), STEP)
+for i in range(3):
+    x = hx0 + i * TOOTH; a, b = (x + .03, HIGH), (x + TOOTH - .03, LOW); d = lambda u: b[1] + (a[1] - b[1]) * (b[0] - u) / (b[0] - a[0])
+    holes = [[(x + c + p_ * math.cos(t) * U(.8, 1.15), z + q_ * math.sin(t) * U(.8, 1.15)) for t in np.linspace(0, 2 * math.pi, 14, endpoint=False)] for c, z, p_, q_ in (((1.9, -4.6, .9, 1.2),), ((2.2, .6, 1.1, 1.3), (1.4, -5.9, .6, .7)), ((2., -2.4, .8, .9),))[i]]
+    for q in (HAL, COL): plate(q, [(a[0], hz0 + T + .01), (b[0], hz0 + T + .01), (b[0], hz1 - T - .01), (a[0], hz1 - T - .01)], holes, lambda u, v, w: (u, d(u) + .05 - w, v), .05, (REBAR, REBAR, REBAR))
+    for z in np.arange(hz0 + .9, hz1 - .5, 1.7):  # rafters, and the frames of the upright glass
+        n_ = 10; rod(HAL, [(a[0], a[1] - .08, z), (b[0], b[1] - .08, z)], .05, REBAR, 4)
+        rod(HAL, [(x + .03, LOW + .05, z), (x + .03, HIGH - .02, z)], .04, REBAR, 4)
+    for v in (LOW + .06, (LOW + HIGH) / 2, HIGH - .06): rod(HAL, [(x + .03, v, hz0 + T), (x + .03, v, hz1 - T)], .035, REBAR, 4)
+    for z in np.arange(hz0 + .35, hz1 - .8, .56):
+        for v in (LOW + .1, LOW + 1.05):
+            if rng.random() < .33: e = U(.4, .9); wedge(FINE, lambda u, v_, w: (x + .03 + w, v_, u), [(z, v), (z + .52, v), (z + .52, v + e), (z, v + e * U(.4, 1))], 0, .006, GLASS)
+    rod(HAL, [(x + .02, LOW - .10, hz0 + T), (x + .02, LOW - .10, hz1 - T)], .11, REBAR, 6)  # the girder that carries it
+box(HAL, (hx0 + T, 4.05, -2.2), (hx1, 4.35, -1.95), REBAR); rod(HAL, [(-20.4, 4.05, -2.08), (-20.4, 2.75, -2.08)], .018, DARK, 4); rod(HAL, [(-20.4, 2.75, -2.08), (-20.28, 2.6, -2.08), (-20.4, 2.46, -2.08), (-20.55, 2.56, -2.08)], .035, REBAR, 6); box(HAL, (-20.7, 3.85, -2.35), (-20.1, 4.42, -1.8), PAINTED)
+# the boiler along the west wall, its pipe to the chimney, a workbench and what fell down
+def tube(p, a, b, r0, r1, kind, seg=18, col=False, caps=True):
+    a, b = Vector(a), Vector(b); d = (b - a).normalized(); s_ = d.cross(Vector((0, 1, 0)) if abs(d.y) < .9 else Vector((1, 0, 0))).normalized(); t_ = s_.cross(d)
+    pts = [tuple(c + (s_ * math.cos(x) + t_ * math.sin(x)) * r_) for c, r_ in ((a, r0), (b, r1)) for x in np.arange(seg) * 2 * math.pi / seg]
+    for q in ((p, COL) if col else (p,)): solid(q, pts, [(i, (i + 1) % seg, (i + 1) % seg + seg, i + seg) for i in range(seg)] + ([tuple(range(seg)), tuple(range(seg, 2 * seg))] if caps else []), [kind] * (seg + 2 * caps))
+tube(HAL, (-25.3, 1.45, -6.6), (-25.3, 1.45, -2.6), 1.0, 1.0, REBAR, 22, True); [tube(HAL, (-25.3, 1.45, z - .05), (-25.3, 1.45, z + .05), 1.05, 1.05, PAINTED, 22) for z in (-6.3, -5.2, -4., -2.9)]; [box(HAL, (-26.2, 0, z - .15), (-24.4, .75, z + .15), BRICK) for z in (-5.9, -3.3)]
+tube(HAL, (-25.3, 1.45, -2.6), (-25.3, 1.45, -2.48), .55, .5, PAINTED, 14); rod(HAL, [(-25.3, 2.4, -5.6), (-25.3, 3.7, -5.6), (-25., 3.95, -5.9), (-19.6, 3.95, -7.2), (-18.7, 3.95, -8.3)], .20, REBAR, 10); SOLID[0].append([-26.4, -6.7, -24.2, -2.4])
+box(HAL, (-19.2, .82, 2.55), (-15.6, .92, 3.4), WOOD); box(COL, (-19.2, 0, 2.55), (-15.6, .92, 3.4), WOOD); [box(HAL, (x - .06, 0, z - .06), (x + .06, .82, z + .06), WOOD) for x in (-19.0, -17.4, -15.8) for z in (2.65, 3.3)]; box(HAL, (-18.6, .92, 2.8), (-18.2, 1.2, 3.1), REBAR); SOLID[0].append([-19.2, 2.55, -15.6, 3.7])
+VIS0 = VIS[0]; VIS[0] = HAL; heap(0, -25.6, 2.4, 1.0, 24); heap(0, -16.4, -6.6, .9, 20)
+for i in range(120):
+    x, z = U(hx0 + .5, hx1 - .5), U(hz0 + .5, hz1 - .5)
+    if not any(a - .1 < x < c + .1 and b - .1 < z < d_ + .1 for a, b, c, d_ in SOLID[0]): s = U(.02, .11); chunk(HAL, (x, s * .3, z), s, BRICK if rng.random() < .6 else RAW)
+VIS[0] = VIS0
+SOLID[0] += [[hx0, hz1 - T, -22.7, hz1], [-19.3, hz1 - T, hx1, hz1], [hx0, hz0, -22.75, hz0 + T], [-20.05, hz0, hx1, hz0 + T], [hx0, hz0, hx0 + T, hz1]]
+# ---- the chimney, its top shot off
+CX, CZ_ = -18.4, -10.2; box(YARD, (CX - 1.6, -.8, CZ_ - 1.6), (CX + 1.6, 2.2, CZ_ + 1.6), OUTER); box(COL, (CX - 1.6, -.8, CZ_ - 1.6), (CX + 1.6, 2.2, CZ_ + 1.6), OUTER); box(YARD, (CX - 1.72, 2.2, CZ_ - 1.72), (CX + 1.72, 2.4, CZ_ + 1.72), RAW); SOLID[0].append([CX - 1.6, CZ_ - 1.6, CX + 1.6, CZ_ + 1.6])
+TOP = 21.; rad = lambda y: 1.36 - .42 * (y - 2.4) / (TOP - 2.4); ys = np.linspace(2.35, TOP, 16); seg = 20; pts = []; fc = []
+ragged = [TOP + 1.1 * math.sin(a + .6) + .5 * math.sin(3 * a) + U(-.22, .22) for a in np.arange(seg) * 2 * math.pi / seg]
+for inside_ in (0, 1):
+    for j, y in enumerate(ys):
+        for i in range(seg): a = i * 2 * math.pi / seg; r_ = rad(y) - .30 * inside_; pts.append((CX + r_ * math.cos(a), y if j < 15 else ragged[i], CZ_ + r_ * math.sin(a)))
+v_ = lambda s_, j, i: s_ * 16 * seg + j * seg + i % seg
+for s_ in (0, 1): fc += [(v_(s_, j, i), v_(s_, j, i + 1), v_(s_, j + 1, i + 1), v_(s_, j + 1, i)) for j in range(15) for i in range(seg)]
+fc += [(v_(0, 15, i), v_(0, 15, i + 1), v_(1, 15, i + 1), v_(1, 15, i)) for i in range(seg)] + [(v_(0, 0, i), v_(0, 0, i + 1), v_(1, 0, i + 1), v_(1, 0, i)) for i in range(seg)]
+solid(YARD, pts, fc, [OUTER] * (len(fc) - 2 * seg) + [BRICK] * 2 * seg); tube(COL, (CX, 2.3, CZ_), (CX, TOP, CZ_), rad(2.4), rad(TOP), OUTER, 12)
+for y in (6., 10.5, 15., 18.6): tube(YARD, (CX, y, CZ_), (CX, y + .12, CZ_), rad(y) + .035, rad(y) + .03, REBAR, seg)
+for y in np.arange(2.8, 19.5, .42):  # iron rungs up the side that faces the yard
+    if rng.random() < .93: z = CZ_ + rad(y); rod(YARD, [(CX - .18, y, z - .03), (CX - .18, y, z + .14), (CX + .18, y, z + .14), (CX + .18, y, z - .03)], .013, REBAR, 4)
+# ---- the water tower: iron legs, a riveted tank with a balcony and a pointed roof
+WX, WZ = 26.6, -9.; LEG = [(sx, sz) for sx, sz in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; HT = 11.5; foot_, head_ = 2.7, 1.75
+at_leg = lambda i, y: (WX + LEG[i % 4][0] * (foot_ + (head_ - foot_) * y / HT), y, WZ + LEG[i % 4][1] * (foot_ + (head_ - foot_) * y / HT))
+for i in range(4):
+    a = at_leg(i, 0); box(YARD, (a[0] - .45, -1., a[2] - .45), (a[0] + .45, .28, a[2] + .45), RAW); box(COL, (a[0] - .45, -1., a[2] - .45), (a[0] + .45, .28, a[2] + .45), RAW); tube(YARD, at_leg(i, .2), at_leg(i, HT), .15, .13, PAINTED, 8, True)
+    for y0, y1 in ((.6, 4.2), (4.2, 7.9), (7.9, HT)):
+        rod(YARD, [at_leg(i, y1), at_leg(i + 1, y1)], .07, PAINTED, 6)
+        for p_, q_ in ((at_leg(i, y0), at_leg(i + 1, y1)), (at_leg(i + 1, y0), at_leg(i, y1))):
+            if rng.random() < .9: rod(YARD, [p_, q_], .028, REBAR, 4)
+tube(YARD, (WX, -.5, WZ), (WX, HT + .3, WZ), .22, .22, REBAR, 12, True)
+tube(YARD, (WX, HT, WZ), (WX, HT + .14, WZ), 3.15, 3.15, PAINTED, 28, True)
+n = 28; R0 = 2.45; rng2 = np.random.default_rng(5); cell = 2 * math.pi * R0 / n; ring_ = [(0, 0)]; HOLES = [(9.4, 2.0, .62), (3.1, 1.2, .16), (4.4, 2.3, .11), (12.6, 1.0, .13), (13.7, 2.5, .10), (7.5, 1.1, .12)]
+def rolled(u, v, w): a = u / R0; return (WX + (R0 - w) * math.cos(a), HT + .14 + v, WZ + (R0 - w) * math.sin(a))
+for i in range(n):  # panel by panel, so holes can be cut
+    u0, u1 = i * cell, (i + 1) * cell; hs = [[(u + r_ * math.cos(t) * rng2.uniform(.75, 1.2), v + r_ * math.sin(t) * rng2.uniform(.75, 1.2)) for t in np.linspace(0, 2 * math.pi, 9, endpoint=False)] for u, v, r_ in HOLES if u0 + r_ * 1.25 < u < u1 - r_ * 1.25]
+    line = [(u0, 0), (u1, 0), (u1, 3.4), (u0, 3.4)]
+    if u0 < 9.4 < u1: line = [(u0, 0), (u1, 0), (u1, 1.5), (u1 - .13, 1.8), (u1 - .05, 2.2), (u1, 2.5), (u1, 3.4), (u0, 3.4)]
+    plate(YARD, line, hs, rolled, .035, (PAINTED, REBAR, REBAR))
+tube(COL, (WX, HT, WZ), (WX, HT + 3.5, WZ), R0, R0, PAINTED, 16); tube(YARD, (WX, HT + 3.52, WZ), (WX, HT + 4.95, WZ), 2.75, .12, PAINTED, 28); tube(COL, (WX, HT + 3.5, WZ), (WX, HT + 4.95, WZ), 2.75, .12, PAINTED, 12); rod(YARD, [(WX, HT + 4.9, WZ), (WX, HT + 5.9, WZ)], .03, REBAR, 5)
+for v in (.25, 1.75, 3.25): tube(YARD, (WX, HT + .14 + v, WZ), (WX, HT + .2 + v, WZ), R0 + .03, R0 + .03, REBAR, n, caps=False)
+for i in range(28):
+    a0, a1 = i * math.pi / 14, (i + 1) * math.pi / 14; g = lambda a, y: (WX + 3.05 * math.cos(a), HT + .14 + y, WZ + 3.05 * math.sin(a)); gone = 9 < i < 13
+    if not gone: rod(YARD, [g(a0, 0), g(a0, .95)], .018, REBAR, 4); [rod(YARD, [g(a0, y), g(a1, y)], .016, REBAR, 4) for y in (.5, .95)]
+lx, lz = WX, WZ + 3.2; [rod(YARD, [(lx + s_ * .2, 2.2, lz), (lx + s_ * .2, HT + 1.1, lz)], .02, REBAR, 4) for s_ in (-1, 1)]; [rod(YARD, [(lx - .2, y, lz), (lx + .2, y, lz)], .012, REBAR, 4) for y in np.arange(2.4, HT + .2, .36) if rng.random() < .9]
+# ---- the parking lot: old asphalt (stripes: building.gdshader), kerbs, lamp posts, a pay hut, a sign. The wrecks are placed by build_world.gd
+UP = .43; LOT = [33., -3.2, 53., 11.2]; lot = lambda u, v, w: (u, UP - .02 - w, v)
+edge = [(LOT[0] + (LOT[2] - LOT[0]) * t, LOT[1] + U(-.18, .1)) for t in np.linspace(0, 1, 24)] + [(LOT[2] + U(-.12, .2), LOT[1] + (LOT[3] - LOT[1]) * t) for t in np.linspace(.05, .95, 16)] + [(LOT[0] + (LOT[2] - LOT[0]) * t, LOT[3] + U(-.1, .2)) for t in np.linspace(1, 0, 24)] + [(LOT[0] + U(-.2, .12), LOT[1] + (LOT[3] - LOT[1]) * t) for t in np.linspace(.95, .05, 16)]
+for q in (YARD, COL):
+    plate(q, edge, [], lot, .1, (ASPHALT, ASPHALT, ASPHALT)); mx, mz = (LOT[0] + LOT[2]) / 2, (LOT[1] + LOT[3]) / 2
+    n = len(edge); out = [(x + .35 * np.sign(x - mx) * (abs(x - mx) > 9.6), z + .35 * np.sign(z - mz) * (abs(z - mz) > 6.8)) for x, z in edge]
+    solid(q, [lot(x, z, .001) for x, z in edge] + [lot(x, z, .11) for x, z in out], [(i, (i + 1) % n, (i + 1) % n + n, i + n) for i in range(n)], [ASPHALT] * n)
+for i in range(7):
+    for z in (-2.55, 10.55):
+        if rng.random() < .85: x = 33.5 + 2.7 * (i + .5); t = U(-.05, .05); box(YARD, (x - .85, UP - .02, z - .09), (x + .85, UP + .13, z + .09), RAW, (0, t, 0))  # no collision: nobody should trip over them in a fight
+def lamp(x, z, lean=(0, 0)):
+    g = lambda y: (x + lean[0] * y / 6, UP - .1 + y, z + lean[1] * y / 6); tube(YARD, g(0), g(.7), .13, .12, RAW, 10, True); tube(YARD, g(.6), g(6.), .06, .045, PAINTED, 8, True); t = g(6.)
+    rod(YARD, [t, (t[0], t[1] + .15, t[2] + .35), (t[0], t[1] + .12, t[2] + 1.1)], .035, PAINTED, 6); box(YARD, (t[0] - .13, t[1] + .02, t[2] + 1.), (t[0] + .13, t[1] + .16, t[2] + 1.55), DARK)
+lamp(43., -3.7, (.15, 0)); lamp(33.6, -3.7, (-.8, .3)); f = lambda *_: 0
+rod(YARD, [(53.6, UP + .15, 4.), (52.9, UP + .13, 9.8)], .055, PAINTED, 8); rod(COL, [(53.6, UP + .15, 4.), (52.9, UP + .13, 9.8)], .055, PAINTED, 6); tube(YARD, (53.65, UP - .2, 3.7), (53.65, UP + .5, 3.75), .13, .12, RAW, 10, True)  # the one a car brought down
+bx, bz = 31.2, 7.4; HUT = [bx - 1.1, bz - 1.1, bx + 1.1, bz + 1.1]; y0 = UP - .5
+box(COL, (HUT[0], y0, HUT[1]), (HUT[2], UP + 2.6, HUT[3]), OUTER); box(YARD, (HUT[0], y0, HUT[1]), (HUT[2], UP + 1.0, HUT[3]), OUTER); box(YARD, (HUT[0] - .06, UP + 1., HUT[1] - .06), (HUT[2] + .06, UP + 1.08, HUT[3] + .06), RAW)
+for x in (HUT[0], HUT[2] - .26):
+    for z in (HUT[1], HUT[3] - .26): box(YARD, (x, UP + 1.05, z), (x + .26, UP + 2.35, z + .26), OUTER)
+box(YARD, (HUT[0] + .2, UP + 1., HUT[1] + .2), (HUT[2] - .2, UP + 2.4, HUT[3] - .2), DARK); box(YARD, (HUT[0] - .25, UP + 2.35, HUT[1] - .25), (HUT[2] + .25, UP + 2.55, HUT[3] + .25), RAW)
+for i in range(6): y = UP + 1.12 + i * .2; box(YARD, (HUT[0] - .05, y, HUT[3] - .02), (HUT[2] + .05, y + .16, HUT[3] + .03), WOOD, (0, 0, U(-.06, .06))) if rng.random() < .85 else None; box(YARD, (HUT[2] - .02, y, HUT[1] - .05), (HUT[2] + .03, y + .16, HUT[3] + .05), WOOD, (U(-.06, .06), 0, 0)) if rng.random() < .85 else None
+sx, sz = 34.2, 12.3; [tube(YARD, (sx + e, UP - .6, sz), (sx + e, UP + 3.3, sz), .05, .05, PAINTED, 8, True) for e in (-.6, .6)]
+box(YARD, (sx - .75, UP + 1.9, sz + .02), (sx + .75, UP + 3.4, sz + .07), BLUE); box(COL, (sx - .75, UP + 1.9, sz), (sx + .75, UP + 3.4, sz + .08), BLUE); box(YARD, (sx - .28, UP + 2.1, sz + .06), (sx - .10, UP + 3.2, sz + .085), WHITE)
+arc = [(sx - .1 + .36 * math.sin(t) * k_, UP + 2.89 + .31 * math.cos(t) * k_) for k_, ts in ((1, np.linspace(0, math.pi, 12)), (.46, np.linspace(math.pi, 0, 12))) for t in ts]; plate(YARD, arc, [], lambda u, v, w: (u, v, sz + .062 + w), .022, (WHITE,) * 3)
+for x in np.arange(33.4, 53.6, 2.5):  # what stands of the fence behind it
+    if x in (43.4,): continue
+    t = U(-.12, .12); rod(YARD, [(x, UP - .5, -4.6), (x + t, UP + 1.7, -4.6 + U(-.2, .2))], .03, REBAR, 6)
+    if rng.random() < .6: rod(YARD, [(x + t, UP + 1.65, -4.6), (x + 2.5, UP + U(.9, 1.7), -4.6)], .02, REBAR, 4)
+CARS = [["sedan", 34.85, -.3, .04, [.30, .06, .045]], ["suv", 40.3, -.2, 3.10, [.42, .42, .40]], ["pickup", 48.3, .1, -.24, [.20, .26, .20]], ["van", 37.6, 8.2, 3.2, [.48, .44, .34]], ["hatch", 45.7, 8.4, .06, [.09, .15, .24]], ["sedan", 51.2, 7.9, .30, [.10, .10, .10]], ["tyre", 43.2, 5.2, 1., [.1, .1, .1]], ["barrel", 32.1, 4.9, .4, [.36, .26, .12]], ["barrel", 32.7, 5.5, 1.9, [.30, .06, .045]]]
 # ---- to meshes
 def finish(name, p, cut=0., info=True):
     bm = p.bm; bmesh.ops.triangulate(bm, faces=bm.faces)
@@ -346,7 +521,7 @@ def save(objs, file):
     bpy.ops.object.select_all(action="DESELECT")
     for o in objs: o.select_set(True)
     bpy.ops.export_scene.gltf(filepath=f"{OUT}/{file}.glb", export_format="GLB", use_selection=True, export_materials="NONE"); print("SAVED", file, os.path.getsize(f"{OUT}/{file}.glb") // 1024, "KB")
-storeys = [finish(f"Storey{k}", VIS[k], 1.0) for k in range(N + 1)]; col = finish("Walls", COL, info=False); rail = finish("Rails", RAIL, info=False); print("COLLISION", len(col.data.polygons))
+storeys = [finish(f"Storey{k}", VIS[k], 1.0) for k in range(N + 1)] + [finish("Hall", HAL, 1.0), finish("Yard", YARD, 2.0), finish("Fine", FINE)]; print("FLICKER places in all:", masonry.settle(storeys, KINDS)); col = finish("Walls", COL, info=False); rail = finish("Rails", RAIL, info=False); print("COLLISION", len(col.data.polygons))
 g = Part(); solid(g, [(-60, -.06, -60), (60, -.06, -60), (60, -.06, 60), (-60, -.06, 60)], [(0, 1, 2, 3)], [0]); ground = finish("G", g, info=False)
 bake(storeys, [col, rail]); save(storeys + [col, rail], "building")
 for o in storeys + [col, rail]: o.hide_render = True
@@ -370,7 +545,8 @@ box(h, (.085, -.20, -.02), (.27, .06, .30), P); box(h, (.10, .06, 0), (.255, .07
 box(h, (-.20, .0, -.14), (-.085, .11, .10), P); rod(h, [(-.143, .055, -.14), (-.143, .055, -.17)], .036, K, 14); rod(h, [(-.143, .13, .02), (-.143, .20, .02)], .006, K, 6); rod(h, [(0, -.01, .42), (.02, -.16, .40), (0, -.24, .1), (0, -.13, 0)], .010, K, 6)
 for s in (-1, 1): box(h, (min(s * .09, s * .30), -.17, -.20), (max(s * .09, s * .30), .24, -.185), P, (0, s * -.22, 0))
 f, h = finish("Base", f), finish("Head", h); h.location = B(0, .86, 0); g2 = ground; g2.location.z = .06; bake([f, h]); save([f, h], "turret")
-json.dump({"at": AT, "yaw": YAW, "tank": [21.5, 1.0, 2.84], "half": [X, Z], "storey": H, "wall": T, "wells": [list(w) for w in WELL], "well_half": W, "flight": D, "stairs": STAIR, "storeys": STOREY, "floors": FLOOR,
-    "barrier": [WELL[0][0] + W - D / 2, WELL[0][1] + W - D - .28], "solid": [[[round(float(v), 2) for v in r] for r in s] for s in SOLID], "ways_in": [[1.5, 9.6, 1.5, 6.9], [7.5, 9.6, 7.5, 6.9], [16.6, 3.1, 13.6, 3.1], [7.5, -9.6, 7.5, -6.8]],
+json.dump({"at": AT, "yaw": YAW, "tank": [21.5, 1.0, 2.84], "half": [X, Z], "storey": H, "wall": T, "wells": [list(w) for w in WELL], "well_half": W, "flight": D, "stairs": STAIR, "storeys": [[[-X, -Z, X, Z], HALL]] + STOREY[1:], "floors": [[[-X, -Z, X, Z], HALL]] + FLOOR[1:], "wings": [HALL], "reach": [25.0, 14.0], "middle": [-6.0, 0.0],
+    "pads": [[-30.0, -13.5, 30.0, 11.0, 13.0, 0.0], [30.0, -4.8, 54.0, 11.6, 9.0, UP - .04]], "yard": [HUT], "cars": CARS, "lift": UP - .04,
+    "barrier": [WELL[0][0] + W - D / 2, WELL[0][1] + W - D - .28], "solid": [[[round(float(v), 2) for v in r] for r in s] for s in SOLID], "ways_in": [[1.5, 9.6, 1.5, 6.9], [7.5, 9.6, 7.5, 6.9], [16.6, 3.1, 13.6, 3.1], [7.5, -9.6, 7.5, -6.8], [-21., 5.6, -21., 2.6], [-21.4, -9.6, -21.4, -6.6]],
     "openings": [[[round(float(v), 2) for v in r] for r in s] for s in OPEN], "turret_box": [11.9, -5.2, 0.0, 0], "gun_box": [7.0, -4.6, -.25, 3]}, open(f"{ROOT}/world/building/layout.json", "w"))
 print("BUILDING done")

@@ -8,7 +8,7 @@ const EDGE := 285.0  ## metres north, south, east and west within which zombies 
 const TURN := 325.0  ## past this the player is told to turn round (rounded square, see `out`)
 const STOP := 350.0  ## and nobody gets any further
 static var _heights: PackedFloat32Array
-static var building: Building  ## knows its own floors
+static var buildings: Buildings  ## they know their own floors
 
 
 static func setup(shape: HeightMapShape3D) -> void:
@@ -31,16 +31,15 @@ static func height(x: float, z: float) -> float:
 	return lerpf(lerpf(_heights[o], _heights[o + 1], a), lerpf(_heights[o + N], _heights[o + N + 1], a), b)
 
 
-## What somebody or something at height y would stand on: a floor or stairs of the building, else the desert.
+## What somebody or something at height y would stand on: a floor or stairs of a building, else the desert.
 static func below(x: float, z: float, y: float) -> float:
-	if building and building.near(x, z):
-		return building.floor_at(x, z, y)
-	return height(x, z)
+	var b := buildings.at(x, z) if buildings else null
+	return b.floor_at(x, z, y) if b else height(x, z)
 
 
 ## Which way up is on it.
 static func up(x: float, z: float) -> Vector3:
-	return Vector3.UP if building and building.near(x, z) else normal(x, z)
+	return Vector3.UP if buildings and buildings.at(x, z) else normal(x, z)
 
 
 static func normal(x: float, z: float) -> Vector3:

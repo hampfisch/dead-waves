@@ -252,7 +252,7 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 	var gap := to.length()
 	match state:
 		WALK:
-			var indoors: bool = horde.building and horde.building.near(at.x, at.y)
+			var indoors: bool = horde.buildings.at(at.x, at.y) != null
 			while path.size() > 1 and at.distance_squared_to(path[0]) < (0.3 if indoors else 1.4):
 				_way -= path[0].distance_to(path[1])
 				path.remove_at(0)
@@ -575,8 +575,9 @@ func _turn_to(dir: Vector2, delta: float) -> float:
 func _place(at: Vector2) -> void:
 	var now := flat()
 	if alive() and horde.stops(at.x, at.y, _stand) and not horde.stops(now.x, now.y, _stand):
-		if horde.building and horde.building.near(at.x, at.y):
-			at = horde.building.slide(now, at, _stand)
+		var house := horde.buildings.at(at.x, at.y)
+		if house:
+			at = house.slide(now, at, _stand)
 		elif not horde.stops(at.x, now.y, _stand):
 			at.y = now.y
 		elif not horde.stops(now.x, at.y, _stand):

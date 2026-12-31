@@ -28,6 +28,8 @@ var _shimmers := true
 @onready var crates: Crates = $Crates
 var box := GunBox.new()
 var building := Building.new()
+var church := Building.new()  ## building 2, across the highway
+var buildings := Buildings.new()
 var turrets := Turrets.new()
 var drops := Drops.new()
 var tank := Tank.new()
@@ -80,8 +82,11 @@ func _ready() -> void:
 	horde.setup(self)
 	add_child(building)
 	building.setup(self)
-	horde.building = building
-	Ground.building = building
+	add_child(church)
+	church.setup(self, "church")
+	buildings.all = [building, church]
+	horde.buildings = buildings
+	Ground.buildings = buildings
 	start_at(Data.player.get_value("start", "beside_building"))
 	bullets.horde = horde
 	player.horde = horde
@@ -89,8 +94,8 @@ func _ready() -> void:
 	player.fell.connect(_on_fell)
 	horde.caught_inside.connect(caught_inside)
 	_road = $Desert/Road.get_meta("line")
-	player.ground = func(at: Vector3) -> String: return "step_floor" if building.inside(at) else ("step_road" if _road_distance(at) < 3.1 else "step_sand")
-	player.on_road = func(at: Vector3) -> bool: return building.inside(at) or _road_distance(at) < 3.1
+	player.ground = func(at: Vector3) -> String: return "step_floor" if buildings.inside(at) else ("step_road" if _road_distance(at) < 3.1 else "step_sand")
+	player.on_road = func(at: Vector3) -> bool: return buildings.inside(at) or _road_distance(at) < 3.1
 	for i in wall_guns.size():
 		if i:
 			wall_guns[i].section = "wall_gun_%d" % (i + 1)
@@ -283,6 +288,7 @@ func restart() -> void:
 	drops.clear_all()
 	box.clear()
 	building.reset()
+	church.reset()
 	perks.reset()
 	turrets.reset()
 	lamps.reset()
@@ -428,8 +434,8 @@ func _warm_building(i: int) -> void:
 	for g: Node3D in turrets._ghosts.values():
 		g.visible = i % 8 == 2
 		g.global_position = at
-	if i >= 20:  # from the middle of the ground floor
-		player.global_position = building.to_global(Vector3(7, 0.1, 0))
+	if i >= 20:  # from the middle of the ground floor, then from the aisle of the church
+		player.global_position = building.to_global(Vector3(7, 0.1, 0)) if i % 2 else church.to_global(Vector3(0, 0.1, 2))
 
 
 ## Draws the tank, its blasts and its marks once.

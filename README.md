@@ -1,13 +1,13 @@
 # Dead Waves
 
 A first-person zombie shooter in the desert, for macOS. Hold out against endless, growing waves, earn money for every hit,
-and spend it on guns, turrets, perks and a way up the building beside the highway. Made with [Godot](https://godotengine.org) 4.7.2.
+and spend it on guns, turrets, perks and a way up the old factory beside the highway. Made with [Godot](https://godotengine.org) 4.7.2.
 
 ![A zombie in the sights](assets/loading/headshot.jpg)
 
 | | |
 |---|---|
-| ![The building](assets/loading/building.jpg) | ![The Sherman tank](assets/loading/tank.jpg) |
+| ![The old factory](assets/loading/building.jpg) | ![The Sherman tank](assets/loading/tank.jpg) |
 | ![A turret at work](assets/loading/turret.jpg) | ![Night](assets/loading/night.jpg) |
 
 **Contains a lot of blood and gore.**
@@ -15,7 +15,8 @@ and spend it on guns, turrets, perks and a way up the building beside the highwa
 ## What is in it
 - Nine guns with simulated bullets: drop, wind and flight time, never hitscan
 - Up to 250 zombies at once, each wave half as big again as the last
-- A three-storey building with a mystery box, wall guns, perk machines and barriers
+- An old brick factory with a mystery box, wall guns, perk machines and barriers, beside a water tower and a parking lot
+- A shot-up white church across the highway, with stairs up to an open belfry
 - Auto, 20 mm and minigun turrets, which zombies can break
 - A Sherman tank to drive, which zombies can climb into
 - Day turning to night as the waves go by, and gas lamps to buy

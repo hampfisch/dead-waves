@@ -18,6 +18,7 @@ const METAL := ["sedan", "hatch", "suv", "pickup", "van", "bus", "covered_car", 
 
 var heights: PackedFloat32Array
 var world_root := Node3D.new()
+var _base := INF  ## how high the ground under the building came out
 
 
 func h(x: int, z: int) -> float:
@@ -27,7 +28,12 @@ func h(x: int, z: int) -> float:
 func _init() -> void:
 	heights = FileAccess.get_file_as_bytes(OUT + "height.bin").to_float32_array()
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(OUT + "layout.json"))
-	_level_pad(layout.scatter, layout.road)
+	for place: String in ["layout", "church"]:
+		var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/building/%s.json" % place))
+		_base = INF
+		for pad: Array in plan.get("pads", [[]]):
+			_level_pad(layout.scatter, layout.road, plan, pad)
+		_park(layout.scatter, plan)
 	world_root.name = "Desert"
 	_materials()
 	_terrain()
@@ -41,12 +47,18 @@ func _init() -> void:
 	quit()
 
 
-## Levels the ground under the building and the tank beside it, and clears it of rocks and bushes. The highway stays as it is.
-func _level_pad(scatter: Dictionary, road: Array) -> void:
-	var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/building/layout.json"))
+## Levels the ground under a building and what stands beside it, and clears it of rocks and bushes. The highway stays as it is.
+## pad: x0, z0, x1, z1 seen from the building, how wide its slope is, how much higher than the first pad. Empty: just round the building.
+func _level_pad(scatter: Dictionary, road: Array, plan: Dictionary, pad: Array) -> void:
 	var c := Vector2(plan.at[0], plan.at[1])
 	var turn := Vector2(cos(plan.yaw), sin(plan.yaw))
-	var flat := Rect2(-float(plan.half[0]) - 3.0, -float(plan.half[1]) - 3.0, float(plan.half[0]) * 2.0 + 13.0, float(plan.half[1]) * 2.0 + 6.0)
+	var flat := Rect2(-float(plan.half[0]) - 3.0, -float(plan.half[1]) - 3.0, float(plan.half[0]) * 2.0 + (13.0 if plan.has("tank") else 6.0), float(plan.half[1]) * 2.0 + 6.0)
+	var blend := 13.0
+	var span := 45
+	if pad:
+		flat = Rect2(pad[0], pad[1], pad[2] - pad[0], pad[3] - pad[1])
+		blend = pad[4]
+		span = 75
 	var old := heights.duplicate()
 	var local := func(x: float, z: float) -> Vector2:
 		var d := Vector2(x, z) - c
@@ -55,23 +67,29 @@ func _level_pad(scatter: Dictionary, road: Array) -> void:
 		return Vector2(maxf(r.position.x - p.x, p.x - r.end.x), maxf(r.position.y - p.y, p.y - r.end.y))
 	var mean := 0.0
 	var n := 0
-	var near_road := road.filter(func(q: Array) -> bool: return Vector2(q[0], q[1]).distance_to(c) < 70.0)
-	for z in range(int(c.y) - 45, int(c.y) + 46):
-		for x in range(int(c.x) - 45, int(c.x) + 46):
+	var near_road := road.filter(func(q: Array) -> bool: return Vector2(q[0], q[1]).distance_to(c) < span + 25.0)
+	for z in range(int(c.y) - span, int(c.y) + span + 1):
+		for x in range(int(c.x) - span, int(c.x) + span + 1):
 			if flat.has_point(local.call(x, z)):
 				mean += h(x + 512, z + 512)
 				n += 1
 	mean /= n
-	for z in range(int(c.y) - 45, int(c.y) + 46):
-		for x in range(int(c.x) - 45, int(c.x) + 46):
+	if _base == INF:
+		_base = mean
+	elif pad:
+		mean = _base + float(pad[5])
+	for z in range(int(c.y) - span, int(c.y) + span + 1):
+		for x in range(int(c.x) - span, int(c.x) + span + 1):
 			var o: Vector2 = past.call(local.call(x, z), flat)
+			if maxf(o.x, o.y) > blend:
+				continue
 			var to_road := 1e9
 			for q: Array in near_road:
 				to_road = minf(to_road, Vector2(q[0] - x, q[1] - z).length())
 			var i := (z + 512) * N + x + 512
-			var keep := maxf(smoothstep(0.0, 13.0, o.max(Vector2.ZERO).length()), 1.0 - smoothstep(4.4, 6.0, to_road))
+			var keep := maxf(smoothstep(0.0, blend, o.max(Vector2.ZERO).length()), 1.0 - smoothstep(4.4, 6.0, to_road))
 			heights[i] = lerpf(mean, heights[i], keep)
-	var walls := Rect2(-float(plan.half[0]), -float(plan.half[1]), float(plan.half[0]) * 2.0, float(plan.half[1]) * 2.0)
+	var walls := flat if pad else Rect2(-float(plan.half[0]), -float(plan.half[1]), float(plan.half[0]) * 2.0, float(plan.half[1]) * 2.0)
 	var yard := flat.grow_individual(1.5, 1.5, 1.0, 0.5)
 	for kind: String in scatter:
 		var keep := []
@@ -88,6 +106,14 @@ func _level_pad(scatter: Dictionary, road: Array) -> void:
 				heights = new
 			keep.append(p)
 		scatter[kind] = keep
+
+
+## The wrecks and scrap a plan wants beside its building: kind, x, z, turn, colour.
+func _park(scatter: Dictionary, plan: Dictionary) -> void:
+	for car: Array in plan.get("cars", []):
+		var x: float = plan.at[0] + cos(plan.yaw) * car[1] + sin(plan.yaw) * car[2]
+		var z: float = plan.at[1] - sin(plan.yaw) * car[1] + cos(plan.yaw) * car[2]
+		scatter[car[0]].append([x, _ground(x, z) - 0.02, z, car[3] + plan.yaw, 1.0, 0.0, 0.0, 0.0, 0.0] + car[4])
 
 
 func _add(node: Node, parent: Node = world_root) -> void:

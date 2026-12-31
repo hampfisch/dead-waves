@@ -16,6 +16,7 @@ const LABEL := Color(1.0, 0.98, 0.92)
 class Turret:
 	var local: Vector2  ## where it stands on the building's plan, and on which floor or stairs: see `Building._footing`
 	var foot := Vector3(0, -1, 0)
+	var house: Building  ## the one it stands in or beside, or null
 	var kind := ""  ## or "heavy" or "mini"
 	var spin := 0.0  ## of the minigun: 0 standing, 1 fast enough to fire
 	var linger := 0.0  ## it keeps turning this long after the last target
@@ -510,9 +511,10 @@ func set_down(where: Transform3D, kind := "") -> Turret:
 		t.health = _v("break", "health", kind)
 		t.was = Vector3.INF
 		t.node.global_transform = where
-		if _game.building:
-			t.local = _game.building._local(where.origin)
-			t.foot = _game.building.footing(where.origin)
+		t.house = _game.buildings.at(where.origin.x, where.origin.z)
+		if t.house:
+			t.local = t.house._local(where.origin)
+			t.foot = t.house.footing(where.origin)
 		t.node.visible = true
 		t.body.disabled = false
 		t.yaw = 0.0

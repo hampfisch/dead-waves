@@ -73,6 +73,15 @@ func run_from_command_line() -> bool:
 		if arg == "--turrettest":
 			_turret_test()
 			return true
+		if arg.begins_with("--churchshots="):
+			_church_shots(arg.get_slice("=", 1))
+			return true
+		if arg == "--workstest":
+			_works_test()
+			return true
+		if arg == "--churchtest":
+			_church_test()
+			return true
 		if arg.begins_with("--buildingshots="):
 			_building_shots(arg.get_slice("=", 1))
 			return true
@@ -1507,6 +1516,219 @@ func _trail_walk(folder: String) -> void:
 	Sfx.quit_game()
 
 
+## Building 2 from all sides, by day; the first picture is taken from where the user's photo was.
+## The eyes of the camera that takes the pictures, not the player's.
+func _eyes(indoors: bool) -> void:
+	game.day.set_process(false)
+	RenderingServer.global_shader_parameter_set("indoor_eyes", 1.0 if indoors else float(Data.daylight.get_value("indoors", "from_outside")))
+
+
+func _church_shots(folder: String) -> void:
+	await _begin_quiet()
+	var b := game.church
+	var cam := Camera3D.new()
+	cam.near = 0.05
+	cam.far = 9500.0
+	game.add_child(cam)
+	game.hud.visible = false
+	game.rifle.visible = false
+	game.player.place(b.to_global(Vector3(0, 0.2, 25)), b.rotation.y)
+	for v: Array in [["01_photo", Vector3(21.5, 2.2, 41), Vector3(1.5, 15.6, 2), 46.0], ["02_front", Vector3(-4, 4.5, 23), Vector3(0, 8.5, 8), 78.0], ["03_doors", Vector3(4.5, 1.7, 19), Vector3(-1, 3.4, 12), 60.0], ["04_tower", Vector3(12, 14, 30), Vector3(0, 20, 7.5), 50.0],
+			["05_east", Vector3(31, 9, -12), Vector3(8, 5, -1), 55.0], ["06_back", Vector3(-19, 8, -27), Vector3(0, 7, -4), 52.0], ["07_nave", Vector3(0.0, 7.2, 2.7), Vector3(0, 4.6, -10), 80.0], ["08_nave_low", Vector3(-0.3, 1.7, 3.2), Vector3(0, 3.6, -10), 78.0], ["09_nave_back", Vector3(-1.5, 1.8, -8.8), Vector3(1, 5.0, 4), 84.0],
+			["10_altar", Vector3(1.6, 1.7, -7.6), Vector3(-0.2, 3.4, -12.5), 78.0], ["11_niche", Vector3(3.2, 1.8, -7.2), Vector3(5.6, 2.8, -9.7), 66.0], ["12_pews", Vector3(0.2, 1.5, -2.2), Vector3(6, 0.6, -4.2), 70.0], ["13_side", Vector3(-7.4, 1.7, 2.6), Vector3(-9, 3.6, -5), 80.0], ["14_sacristy", Vector3(8.4, 1.7, -8.8), Vector3(6.2, 1.5, -12.5), 78.0],
+			["15_hall", Vector3(5.0, 1.7, 12.0), Vector3(0.8, 1.5, 8.6), 80.0], ["16_hall_west", Vector3(-4.6, 1.7, 11.8), Vector3(-7, 1.6, 2), 80.0], ["17_stair_foot", Vector3(1.6, 1.7, 9.6), Vector3(1.6, 1.9, 5.0), 74.0], ["18_stair_turn", Vector3(1.6, 3.0, 4.6), Vector3(-2, 3.6, 4.6), 84.0], ["19_loft", Vector3(6.6, 6.5, 9.6), Vector3(-3, 6.6, 2.0), 82.0], ["20_loft_door", Vector3(1.4, 6.5, 12.0), Vector3(0.8, 6.3, 8), 78.0],
+			["21_attic", Vector3(-3.0, 11.3, 10.6), Vector3(2.6, 11.0, 8.4), 84.0], ["22_tower_room", Vector3(-3.0, 16.1, 10.6), Vector3(2.4, 15.9, 8.0), 86.0], ["23_belfry", Vector3(-3.1, 20.9, 10.6), Vector3(1.4, 20.6, 5.6), 84.0], ["24_belfry_back", Vector3(1.6, 20.9, 8.9), Vector3(0.2, 20.6, 3.0), 84.0], ["25_view", Vector3(0.0, 20.9, 9.6), Vector3(12, 12, 50), 72.0],
+			["26_west", Vector3(-27, 2.5, 20), Vector3(-3, 7, 4), 58.0], ["27_boards", Vector3(8.4, 1.8, 14.5), Vector3(8.2, 2.2, 11), 60.0], ["28_window", Vector3(7.6, 1.8, 2.6), Vector3(9.8, 2.4, 1.0), 60.0], ["29_vault", Vector3(-3, 1.8, -5), Vector3(3.4, 11, -4.6), 84.0], ["30_loft_edge", Vector3(-1, 1.8, -4), Vector3(0.6, 5.4, 3), 70.0]]:
+		cam.global_position = b.to_global(v[1])
+		cam.look_at(b.to_global(v[2]))
+		cam.fov = v[3]
+		cam.current = true
+		_eyes(b.indoors(cam.global_position))
+		await _wait(0.4)
+		await _save(folder, v[0])
+	for v: Array in [["31_from_ruin", game.building.to_global(Vector3(0, 12.6, 0)), b.global_position + Vector3.UP * 9.0, 40.0]]:
+		cam.global_position = v[1]
+		cam.look_at(v[2])
+		cam.fov = v[3]
+		await _wait(0.4)
+		await _save(folder, v[0])
+	print("saved church pictures PASSED")
+	Sfx.quit_game()
+
+
+## Building 2: ways to and from every floor, the player walks up, zombies follow, turrets, and what it costs.
+## The engine hall, the parking lot and what stands beside the brick works: ways in and out, a walk with real keys, zombies.
+func _works_test() -> void:
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	await _begin_quiet()
+	var b := game.building
+	var p := game.player
+	p.health.god = true
+	var here := func(x: float, z: float) -> Vector3:
+		var q := b.to_global(Vector3(x, 0, z))
+		return Vector3(q.x, game.buildings.all[0].floor_at(q.x, q.z, b.position.y) if b.near(q.x, q.z) else Ground.height(q.x, q.z), q.z)
+	var sum := 0
+	for i in b.cols * b.rows:
+		var c := b._centre(i)
+		if b._solid[0][i] or i % 3 or not b._within(c, -0.6) or b._well(c) >= 0:
+			continue
+		sum += 1
+		for from: Vector3 in [game.spawn, here.call(-34, 2), here.call(42, 4), here.call(8, 4)]:
+			var to: Vector3 = here.call(c.x, c.y)
+			var way := game.buildings.route(game.horde.paths, from, to)
+			if way.is_empty() or way[-1].distance_to(Vector2(to.x, to.z)) > 0.9:
+				expect.call(false, "a way from %s to %s" % [b.to_local(from).round(), c])
+	expect.call(sum > 100, "ways to %d places on the ground floor checked" % sum)
+	expect.call(b.indoors(here.call(-21, -2) + Vector3.UP * 0.1) and not b.indoors(here.call(-21, 7) + Vector3.UP * 0.1), "the hall counts as indoors")
+	for q: Array in [["chimney", -18.4, -10.2], ["pay hut", 31.2, 7.4], ["hall", -27, 0]]:
+		var at: Vector3 = here.call(q[1], q[2])
+		expect.call(not game.tank._hits(Vector2(at.x, at.z), 0.0).is_empty(), "the tank cannot drive through the %s" % q[0])
+	Engine.time_scale = 2.0
+	p.place(here.call(-21, 14) + Vector3.UP * 0.1, 0.0)
+	_hold(KEY_W, true)
+	_hold(KEY_SHIFT, true)
+	for leg: Array in [[-21, 1, "through the gate"], [-21.4, -11, "out at the back"], [-21.4, 1, "in again"], [-12, 0, "into the lobby"], [1.5, 11, "out of the front door"], [26.6, 2, "past the tank"], [36.2, 4.2, "onto the parking lot"], [43, -7, "through the parked cars"], [26.6, -6.4, "under the water tower"]]:
+		var to: Vector3 = here.call(leg[0], leg[1])
+		var stuck := false
+		for w in game.buildings.route(game.horde.paths, p.global_position, to):
+			var t := 0.0
+			while Vector2(p.global_position.x, p.global_position.z).distance_to(w) > 0.5 and t < 9.0:
+				var d := w - Vector2(p.global_position.x, p.global_position.z)
+				p.yaw = atan2(-d.x, -d.y)
+				await get_tree().process_frame
+				t += get_process_delta_time()
+			if t >= 9.0:
+				stuck = true
+				break
+		expect.call(not stuck and Vector2(p.global_position.x - to.x, p.global_position.z - to.z).length() < 2.5, "the player walks %s (at %s)" % [leg[2], b.to_local(p.global_position).snappedf(0.1)])
+	_hold(KEY_W, false)
+	_hold(KEY_SHIFT, false)
+	game.horde.frozen = false
+	Engine.time_scale = 4.0
+	for stand: Array in [[-23, -0.5, "in the engine hall"], [42.8, 3.4, "on the parking lot"], [26.6, -7.6, "under the water tower"]]:
+		game.horde.clear_all()
+		p.place(here.call(stand[0], stand[1]) + Vector3.UP * 0.1, 0.0)
+		for i in 10:
+			game.horde.spawn(here.call(stand[0] - 20 + i * 4, 28.0 + i % 3), "runner" if i % 2 else "shambler")
+		var close := 0
+		var clock := 0.0
+		while clock < 80.0 and close < 7:
+			await _wait(1.0)
+			clock += 1.0
+			close = game.horde.living().filter(func(z: Zombie) -> bool: return z.global_position.distance_to(p.global_position) < 3.2).size()
+		expect.call(close >= 7, "%d of 10 zombies reach somebody %s after %.0f s" % [close, stand[2], clock])
+	print("WORKSTEST ", "PASSED" if bad[0] == 0 else "FAILED")
+	get_tree().quit(0 if bad[0] == 0 else 1)
+
+
+func _church_test() -> void:
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	await _begin_quiet()
+	var b := game.church
+	var p := game.player
+	var all := game.buildings
+	p.health.god = true
+	expect.call(all.at(b.position.x, b.position.z) == b and all.at(game.building.position.x, game.building.position.z) == game.building and all.at(0, 0) == null, "each place knows its building")
+	var near_road: float = INF
+	for q in game._road:
+		near_road = minf(near_road, Vector2(q.x - b.position.x, q.z - b.position.z).length())
+	print("      %.0f m from the ruin, %.0f m from the middle of the road" % [b.position.distance_to(game.building.position), near_road])
+	var sum := 0
+	for level in b.levels:
+		for i in b.cols * b.rows:
+			var c := b._centre(i)
+			if b._solid[level][i] or not Building._in(b._floors[level], c) or i % 7:
+				continue
+			sum += 1
+			var to := b.to_global(Vector3(c.x, level * b._storey + 0.1, c.y))
+			var foot := b.footing(to)
+			if foot.y >= 0.0:
+				continue
+			for from: Vector3 in [game.spawn, b.to_global(Vector3(-16, 0, 2)), game.building.to_global(Vector3(7, 0.1, 0))]:
+				var way := all.route(game.horde.paths, from, to)
+				if way.is_empty() or way[-1].distance_to(Vector2(to.x, to.z)) > 0.9:
+					expect.call(false, "a way from %s to level %d, %s" % [from, level, c])
+			var out := all.route(game.horde.paths, to, game.spawn)
+			if out.is_empty() or out[-1].distance_to(Vector2(game.spawn.x, game.spawn.z)) > 2.5:
+				expect.call(false, "a way out from level %d, %s" % [level, c])
+	expect.call(sum > 100, "ways to and from %d places on %d levels checked" % [sum, b.levels])
+	var wall := b.to_global(Vector3(-10, 0, 1))
+	var clear := b.to_global(Vector3(0, 0, 21))
+	expect.call(game.tank._hits(Vector2(wall.x, wall.z), 0.0).size() > 0 and game.tank._hits(Vector2(clear.x, clear.z), 0.0).is_empty(), "the tank cannot drive through its walls")
+	# the player walks from the road to the belfry with real keys
+	var top := b.to_global(Vector3(0.6, 4 * b._storey + 0.1, 9.8))
+	var start := b.to_global(Vector3(2, 0, 19))
+	p.place(Vector3(start.x, Ground.height(start.x, start.z) + 0.1, start.z), 0.0)
+	var way := all.route(game.horde.paths, p.global_position, top)
+	Engine.time_scale = 2.0
+	_hold(KEY_W, true)
+	_hold(KEY_SHIFT, true)
+	var stuck := false
+	for i in way.size():
+		var t := 0.0
+		while Vector2(p.global_position.x, p.global_position.z).distance_to(way[i]) > 0.4 and t < 10.0:
+			var to := way[i] - Vector2(p.global_position.x, p.global_position.z)
+			p.yaw = atan2(-to.x, -to.y)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		if t >= 10.0:
+			stuck = true
+			print("      stuck at ", b.to_local(p.global_position))
+			break
+	_hold(KEY_W, false)
+	_hold(KEY_SHIFT, false)
+	Engine.time_scale = 1.0
+	await _wait(0.4)
+	expect.call(not stuck and p.global_position.y - b.position.y > 18.9, "the player walks up to the belfry (%.1f m high)" % (p.global_position.y - b.position.y))
+	# zombies climb after them
+	game.horde.clear_all()
+	game.horde.frozen = false
+	for i in 10:
+		var at := b.to_global(Vector3(-6 + i * 1.3, 0, 21 + (i % 3)))
+		game.horde.spawn(Vector3(at.x, Ground.height(at.x, at.z), at.z), "runner" if i % 2 else "shambler")
+	Engine.time_scale = 4.0
+	var high := 0
+	var clock := 0.0
+	while clock < 150.0:
+		await _wait(1.0)
+		clock += 1.0
+		high = game.horde.living().filter(func(z: Zombie) -> bool: return z.global_position.y - b.position.y > 18.5).size()
+		if high >= 5:
+			break
+	Engine.time_scale = 1.0
+	expect.call(high >= 5, "%d of 10 zombies are up in the belfry after %.0f s" % [high, clock])
+	for z in game.horde.living():
+		var l := b.to_local(z.global_position)
+		if l.y < 18.5:
+			print("      still at ", l)
+	# a turret upstairs draws them up, not to the floor below it
+	game.horde.clear_all()
+	p.place(game.spawn, 0.0)
+	var t := game.turrets.set_down(Transform3D(b.basis, b.to_global(Vector3(-7.6, b._storey + 0.02, 5.0))), "")
+	expect.call(t.house == b and int(t.foot.z) == 1, "a turret on the gallery knows where it stands")
+	# speed
+	game.horde.clear_all()
+	game.turrets.reset()
+	for v: Array in [["road", Vector3(16, 0.3, 34), Vector3(0, 9, 0)], ["nave", Vector3(0, 0.1, 2.2), Vector3(0, 2.5, -9)], ["belfry", Vector3(0.6, 19.3, 9.8), Vector3(20, 12, 60)]]:
+		p.place(b.to_global(v[1]), 0.0)
+		_look_at(b.to_global(v[2]))
+		await _wait(0.6)
+		var full := await _time()
+		b.visible = false
+		await _wait(0.2)
+		var none := await _time()
+		b.visible = true
+		print("      %-6s %.2f ms, without the church %.2f" % [v[0], full, none])
+	print("CHURCHTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
+	Sfx.quit_game(bad[0])
+
+
 ## What the building costs: frame times looking at it from the road, close up, inside and from the roof, and without it.
 func _building_bench() -> void:
 	await _begin_quiet()
@@ -1514,7 +1736,7 @@ func _building_bench() -> void:
 	var p := game.player
 	p.health.god = true
 	print("BUILDING SPEED %s" % Settings.preset)
-	for v: Array in [["road", Vector3(20, 0.3, 34), Vector3(0, 8, 0)], ["close", Vector3(9, 0.3, 15), Vector3(4, 7, 8)], ["lobby", Vector3(13.2, 0.1, 6.6), Vector3(-1, 1.3, -1.5)], ["deck", Vector3(6.5, 10.9, 0.4), Vector3(-5, 10.6, -3)]]:
+	for v: Array in [["road", Vector3(20, 0.3, 34), Vector3(0, 8, 0)], ["close", Vector3(9, 0.3, 15), Vector3(4, 7, 8)], ["lobby", Vector3(13.2, 0.1, 6.6), Vector3(-1, 1.3, -1.5)], ["deck", Vector3(6.5, 10.9, 0.4), Vector3(-5, 10.6, -3)], ["hall", Vector3(-16.5, 0.1, 1), Vector3(-26, 2.5, -5)], ["lot", Vector3(54, 0.5, 13), Vector3(30, 3, 0)]]:
 		p.place(b.to_global(v[1]), 0.0)
 		_look_at(b.to_global(v[2]))
 		await _wait(0.6)
@@ -3539,11 +3761,14 @@ func _building_shots(folder: String) -> void:
 	b.reset()
 	for v: Array in [["02_front", Vector3(20, 5, 32), Vector3(0, 5, 0), 48.0], ["03_corner", Vector3(-28, 14, 24), Vector3(-2, 5, 0), 48.0], ["04_lobby", Vector3(6.5, 1.7, 6.8), Vector3(-0.5, 1.3, -2.0), 68.0], ["05_barrier", Vector3(3.0, 1.6, 0.8), Vector3(2.2, 1.0, -3.4), 55.0],
 		["06_health", Vector3(-6.6, 1.7, -2.6), Vector3(-3.2, 1.3, -4.8), 68.0], ["07_stairwell", Vector3(2.3, 5.3, -1.8), Vector3(-0.6, 4.6, -6.6), 80.0], ["08_box", Vector3(6.9, 12.5, 0.6), Vector3(4.4, 11.0, -5.4), 66.0], ["09_floor2", Vector3(7.6, 5.3, 2.8), Vector3(2.6, 5.0, -4.6), 70.0], ["10_terrace", Vector3(-13.8, 5.4, 6.9), Vector3(2, 4.8, 3.6), 72.0],
-		["11_terrace2", Vector3(10.6, 9.0, 3.3), Vector3(-2, 8.2, 0.8), 72.0], ["12_floor3", Vector3(7.0, 8.9, 0.9), Vector3(2.8, 8.4, -4.8), 70.0], ["16_heavy", Vector3(-2.8, 12.5, 0.8), Vector3(-5.8, 11.2, -3.0), 66.0], ["17_tank", Vector3(27, 3.0, 17), Vector3(15, 3.5, 0), 62.0], ["18_back", Vector3(-20, 3.0, -26), Vector3(0, 5, 0), 50.0]]:
+		["11_terrace2", Vector3(10.6, 9.0, 3.3), Vector3(-2, 8.2, 0.8), 72.0], ["12_floor3", Vector3(7.0, 8.9, 0.9), Vector3(2.8, 8.4, -4.8), 70.0], ["16_heavy", Vector3(-2.8, 12.5, 0.8), Vector3(-5.8, 11.2, -3.0), 66.0], ["17_tank", Vector3(27, 3.0, 17), Vector3(15, 3.5, 0), 62.0], ["18_back", Vector3(-20, 3.0, -26), Vector3(0, 5, 0), 50.0],
+		["19_whole", Vector3(-4, 9, 46), Vector3(4, 6, 0), 74.0], ["20_hall_front", Vector3(-24, 1.8, 15), Vector3(-20, 3.6, 2), 66.0], ["21_hall", Vector3(-16, 1.7, 1.6), Vector3(-25, 2.6, -5), 84.0], ["22_hall_out", Vector3(-25.6, 1.7, 0.6), Vector3(-15, 2.4, -1), 84.0], ["23_tower", Vector3(18, 1.7, 8), Vector3(26.6, 8.5, -9), 66.0],
+		["24_lot", Vector3(56, 4.5, 15), Vector3(40, 0.5, 2), 62.0], ["25_lot_low", Vector3(36.5, 2.1, 5.2), Vector3(48, 1.2, 0), 70.0], ["26_hut", Vector3(37, 2.2, 14.5), Vector3(31.5, 1.6, 7), 60.0], ["27_deck_east", Vector3(12, 12.5, -2), Vector3(38, 2, 0), 70.0], ["28_deck_west", Vector3(-11, 12.5, 0.2), Vector3(-24, 5, -4), 74.0], ["29_wall", Vector3(4.6, 1.8, 13), Vector3(1, 2.6, 8), 62.0], ["30_north", Vector3(6, 2, -24), Vector3(-6, 6, -6), 72.0], ["31_door", Vector3(-11, 1.7, -1), Vector3(-20, 1.6, 0.4), 70.0]]:
 		cam.global_position = b.to_global(v[1])
 		cam.look_at(b.to_global(v[2]))
 		cam.fov = v[3]
 		cam.current = true
+		_eyes(b.indoors(cam.global_position))
 		for k in 10:
 			await get_tree().process_frame
 		await _save(folder, v[0])

@@ -22,7 +22,7 @@ def corner(w, i):
     c = P["wells"][w]; m = W - F / 2; o = [(m, m), (m, -m), (-m, -m), (-m, m)][i % 4]; return (c[0] + c[2] * o[0], c[1] + o[1])
 def walk(level, a, b, cell=.25):
     """Shortest way over a floor, keeping off walls and pillars."""
-    solid = [(r[0] - .42, r[1] - .42, r[2] + .42, r[3] + .42) for r in P["solid"][level]]; hx, hz = P["floors"][level]
+    solid = [(r[0] - .42, r[1] - .42, r[2] + .42, r[3] + .42) for r in P["solid"][level]]; f = P["floors"][level]; hx, hz = (HX, HZ) if isinstance(f[0], list) else f
     keys = [corner(0, 0)]
     def shut(x, z):
         if any(abs(x - k[0]) < .9 and abs(z - k[1]) < 1.3 for k in keys): return False

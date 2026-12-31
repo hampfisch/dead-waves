@@ -36,7 +36,7 @@ func _process(delta: float) -> void:
 		_shown = -1.0
 	hour = move_toward(hour, goal, delta * _v("clock", "hours_per_wave") / _v("clock", "seconds_to_move"))
 	_light()
-	var there := 1.0 if _game.building.indoors(_game.player.camera.global_position) else 0.0
+	var there := 1.0 if _game.buildings.indoors(_game.player.camera.global_position) else 0.0
 	inside = move_toward(inside, there, delta / _v("indoors", "eye_seconds"))
 	Sfx.set_echo(inside)
 	RenderingServer.global_shader_parameter_set("indoor_eyes", lerpf(_v("indoors", "from_outside"), 1.0, smoothstep(0.0, 1.0, inside)))
