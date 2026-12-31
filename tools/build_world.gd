@@ -27,17 +27,67 @@ func h(x: int, z: int) -> float:
 func _init() -> void:
 	heights = FileAccess.get_file_as_bytes(OUT + "height.bin").to_float32_array()
 	var layout: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(OUT + "layout.json"))
+	_level_pad(layout.scatter, layout.road)
 	world_root.name = "Desert"
 	_materials()
 	_terrain()
 	_far(layout.far)
-	_road(layout.road)
+	_road(layout.road_drawn, layout.road)
 	_scatter(layout.scatter)
 	var scene := PackedScene.new()
 	scene.pack(world_root)
 	print("saved ", ResourceSaver.save(scene, "res://world/desert.scn", ResourceSaver.FLAG_COMPRESS))
 	world_root.free()
 	quit()
+
+
+## Levels the ground under the building and the tank beside it, and clears it of rocks and bushes. The highway stays as it is.
+func _level_pad(scatter: Dictionary, road: Array) -> void:
+	var plan: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://world/building/layout.json"))
+	var c := Vector2(plan.at[0], plan.at[1])
+	var turn := Vector2(cos(plan.yaw), sin(plan.yaw))
+	var flat := Rect2(-float(plan.half[0]) - 3.0, -float(plan.half[1]) - 3.0, float(plan.half[0]) * 2.0 + 13.0, float(plan.half[1]) * 2.0 + 6.0)
+	var old := heights.duplicate()
+	var local := func(x: float, z: float) -> Vector2:
+		var d := Vector2(x, z) - c
+		return Vector2(turn.x * d.x - turn.y * d.y, turn.y * d.x + turn.x * d.y)
+	var past := func(p: Vector2, r: Rect2) -> Vector2:  # how far outside a rectangle, each way
+		return Vector2(maxf(r.position.x - p.x, p.x - r.end.x), maxf(r.position.y - p.y, p.y - r.end.y))
+	var mean := 0.0
+	var n := 0
+	var near_road := road.filter(func(q: Array) -> bool: return Vector2(q[0], q[1]).distance_to(c) < 70.0)
+	for z in range(int(c.y) - 45, int(c.y) + 46):
+		for x in range(int(c.x) - 45, int(c.x) + 46):
+			if flat.has_point(local.call(x, z)):
+				mean += h(x + 512, z + 512)
+				n += 1
+	mean /= n
+	for z in range(int(c.y) - 45, int(c.y) + 46):
+		for x in range(int(c.x) - 45, int(c.x) + 46):
+			var o: Vector2 = past.call(local.call(x, z), flat)
+			var to_road := 1e9
+			for q: Array in near_road:
+				to_road = minf(to_road, Vector2(q[0] - x, q[1] - z).length())
+			var i := (z + 512) * N + x + 512
+			var keep := maxf(smoothstep(0.0, 13.0, o.max(Vector2.ZERO).length()), 1.0 - smoothstep(4.4, 6.0, to_road))
+			heights[i] = lerpf(mean, heights[i], keep)
+	var walls := Rect2(-float(plan.half[0]), -float(plan.half[1]), float(plan.half[0]) * 2.0, float(plan.half[1]) * 2.0)
+	var yard := flat.grow_individual(1.5, 1.5, 1.0, 0.5)
+	for kind: String in scatter:
+		var keep := []
+		for p: Array in scatter[kind]:
+			var at: Vector2 = local.call(p[0], p[2])
+			var o: Vector2 = past.call(at, walls.grow(1.0) if kind in ["rock", "stone"] else yard)
+			if maxf(o.x, o.y) < 0.0:
+				continue
+			if maxf(o.x, o.y) < 25.0:
+				var now := _ground(p[0], p[2])
+				var new := heights
+				heights = old
+				p[1] += now - _ground(p[0], p[2])
+				heights = new
+			keep.append(p)
+		scatter[kind] = keep
 
 
 func _add(node: Node, parent: Node = world_root) -> void:
@@ -122,23 +172,42 @@ func _far(size: Array) -> void:
 	var data := FileAccess.get_file_as_bytes(OUT + "far.bin").to_float32_array()
 	var rings := int(size[0])
 	var seg := int(size[1])
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var v := PackedVector3Array()
 	for i in rings * seg:
-		st.add_vertex(Vector3(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]))
-	for r in rings - 1:
+		v.append(Vector3(data[i * 3], data[i * 3 + 1], data[i * 3 + 2]))
+	var n := PackedVector3Array()
+	for r in rings:
 		for s in seg:
-			var a := r * seg + s
-			var b := r * seg + (s + 1) % seg
-			for k in [a, a + seg, b, b, a + seg, b + seg]:
-				st.add_index(k)
-	st.generate_normals()
-	st.set_material(load(OUT + "far_land_material.tres"))
-	var mi := MeshInstance3D.new()
-	mi.name = "FarLand"
-	mi.mesh = st.commit()
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_add(mi)
+			var out := v[mini(r + 1, rings - 1) * seg + s] - v[maxi(r - 1, 0) * seg + s]
+			var round_ := v[r * seg + (s + 1) % seg] - v[r * seg + (s - 1 + seg) % seg]
+			n.append(round_.cross(out).normalized())
+	var holder := Node3D.new()
+	holder.name = "FarLand"
+	_add(holder)
+	const SLICES := 16  # so that only what is in view gets drawn
+	var wide := seg / SLICES
+	for slice in SLICES:
+		var a := []
+		a.resize(Mesh.ARRAY_MAX)
+		var pv := PackedVector3Array()
+		var pn := PackedVector3Array()
+		var index := PackedInt32Array()
+		for r in rings:
+			for s in wide + 1:
+				var i := r * seg + (slice * wide + s) % seg
+				pv.append(v[i])
+				pn.append(n[i])
+				if r < rings - 1 and s < wide:
+					var o := r * (wide + 1) + s
+					index.append_array([o, o + wide + 1, o + 1, o + 1, o + wide + 1, o + wide + 2])
+		a[Mesh.ARRAY_VERTEX] = pv
+		a[Mesh.ARRAY_NORMAL] = pn
+		a[Mesh.ARRAY_INDEX] = index
+		var mi := MeshInstance3D.new()
+		mi.name = "Slice%d" % slice
+		mi.mesh = _mesh(a, load(OUT + "far_land_material.tres"), false)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_add(mi, holder)
 
 
 func _ground(x: float, z: float) -> float:
@@ -149,7 +218,8 @@ func _ground(x: float, z: float) -> float:
 	return lerpf(lerpf(h(ix, iz), h(ix + 1, iz), fx), lerpf(h(ix, iz + 1), h(ix + 1, iz + 1), fx), fz)
 
 
-func _road(points: Array) -> void:
+## `points` is all that is drawn; `line` the part on the map, where crates may lie.
+func _road(points: Array, on_map: Array) -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var across := [-4.2, -2.1, 0.0, 2.1, 4.2]
@@ -175,7 +245,7 @@ func _road(points: Array) -> void:
 	var mi := MeshInstance3D.new()
 	mi.name = "Road"
 	var line := PackedVector3Array()
-	for p: Array in points:
+	for p: Array in on_map:
 		line.append(Vector3(p[0], p[2], p[1]))
 	mi.set_meta("line", line)  # crates are placed along it
 	mi.mesh = st.commit()

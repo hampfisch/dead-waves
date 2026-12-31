@@ -32,7 +32,7 @@ func _bake() -> void:
 			var h := Ground.height(c.x, c.y)
 			var slope := Vector2(Ground.height(c.x + 1, c.y) - Ground.height(c.x - 1, c.y), Ground.height(c.x, c.y + 1) - Ground.height(c.x, c.y - 1)).length() * 0.5
 			q.transform = Transform3D(Basis(), Vector3(c.x, h + 1.05, c.y))
-			if slope > steep:
+			if Ground.out(c.x, c.y) > Ground.STOP + 10.0 or slope > steep:
 				slopes += 1
 			elif space.intersect_shape(q, 1):
 				rocks += 1

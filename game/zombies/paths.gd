@@ -33,6 +33,14 @@ static func centre(c: Vector2i) -> Vector2:
 	return Vector2((c.x + 0.5) * SIZE - HALF, (c.y + 0.5) * SIZE - HALF)
 
 
+## Shuts the squares whose middle lies in the building: inside it another plan takes over.
+func close(within: Callable) -> void:
+	for i in _blocked.size():
+		if not _blocked[i] and within.call(centre(Vector2i(i % CELLS, i / CELLS))):
+			_blocked[i] = 1
+			_grid.set_point_solid(Vector2i(i % CELLS, i / CELLS))
+
+
 func blocked(x: float, z: float) -> bool:
 	return _blocked[clampi(int((z + HALF) / SIZE), 0, CELLS - 1) * CELLS + clampi(int((x + HALF) / SIZE), 0, CELLS - 1)] != 0
 

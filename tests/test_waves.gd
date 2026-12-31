@@ -14,8 +14,22 @@ func _rng() -> RandomNumberGenerator:
 func test_every_wave_is_bigger_than_the_last() -> void:
 	var p := _plan()
 	check(p.size(1) == 6, "wave 1 has %d" % p.size(1))
-	for w in range(2, 101):
-		check(p.size(w) > p.size(w - 1), "wave %d" % w)
+	for w in range(2, 16):
+		check(absf(float(p.size(w)) / p.size(w - 1) - 1.5) < 0.08, "wave %d has half as many again: %d after %d" % [w, p.size(w), p.size(w - 1)])
+	check(p.size(2) == 9 and p.size(10) == 231, "wave 2 has 9, wave 10 has %d" % p.size(10))
+	check(p.size(100) == 2000, "there is a limit")
+
+
+func test_the_opening_rush_grows() -> void:
+	var p := _plan()
+	for w in range(1, 16):
+		check(p.opening(w) <= p.size(w) and p.opening(w + 1) > p.opening(w), "wave %d opens with %d of %d" % [w, p.opening(w), p.size(w)])
+		check(absi(p.opening(w) * 2 - p.size(w)) <= 1, "half of wave %d rushes in" % w)
+
+
+func test_zombies_get_a_quarter_tougher() -> void:
+	var p := _plan()
+	check(p.toughness(1) == 1.0 and absf(p.toughness(2) - 1.25) < 0.001 and absf(p.toughness(3) - 1.5625) < 0.001, "25 percent on top of each other")
 
 
 func test_groups_add_up_to_the_wave() -> void:
@@ -32,18 +46,19 @@ func test_groups_add_up_to_the_wave() -> void:
 func test_types_join_at_their_wave() -> void:
 	var c := cfg("waves")
 	var p := WavePlan.new(c)
-	for t: Array in [["crawler", 3], ["runner", 5]]:
+	for t: Array in [["runner", 3]]:
 		check(not p.mix(t[1] - 1).has(t[0]) and p.mix(t[1])[t[0]] > 0, "%s joins at wave %d" % t)
 	for w in range(1, 41):
 		var n := 0
 		for v: int in p.mix(w).values():
 			n += v
+		check(not p.mix(w).has("crawler") and (w < 4 or float(p.mix(w).runner) / n >= float(p.mix(w - 1).runner) / p.size(w - 1) - 0.05), "more and more runners, no crawlers: wave %d" % w)
 		check(n == p.size(w) and p.mix(w).shambler > 0, "wave %d: %s" % [w, p.mix(w)])
 
 
 func test_directions_open_up() -> void:
 	var p := _plan()
-	for w: Array in [[1, 1], [5, 1], [6, 2], [10, 2], [11, 3], [15, 3]]:
+	for w: Array in [[1, 1], [2, 1], [3, 2], [4, 2], [5, 3], [7, 3]]:
 		check(p.sides(w[0]).size() == w[1], "wave %d has %d sides" % [w[0], p.sides(w[0]).size()])
 	var r := _rng()
 	var quarters := {}
@@ -63,7 +78,22 @@ func test_enough_ammo_for_a_decent_shot() -> void:
 			check(p.crates(w, hand) >= 2 and p.crates(w, hand) <= 8, "crate count")
 
 
-func test_groups_come_faster_but_never_too_fast() -> void:
+func test_the_rest_trickle_in_over_minutes() -> void:
 	var p := _plan()
-	check(p.gap(5) < p.gap(1), "faster")
-	check(p.gap(100) == 3.0, "limit")
+	check(p.release_within(5) == 180.0 and p.release_within(6) == 300.0, "three minutes up to wave 5, then five")
+	for w in range(1, 17):
+		var left := p.size(w) - p.opening(w)
+		var time := p.release_within(w)
+		time -= p.trickle(left, time)[1]
+		var biggest := 0
+		var arrivals := 0
+		var all := left
+		while left > 0 and time > -1.0:
+			var lot := p.trickle(left, time)
+			check(lot[0] >= mini(3, left), "wave %d never sends a lone one early" % w)
+			biggest = maxi(biggest, lot[0])
+			left -= lot[0]
+			time -= lot[1]
+			arrivals += 1
+		check(left == 0 and time > -0.01, "wave %d: all %d out in time, %.0f s to spare" % [w, all, time])
+		check(biggest <= maxi(4, ceili(all / 15.0)), "wave %d: evenly, at most %d together" % [w, biggest])

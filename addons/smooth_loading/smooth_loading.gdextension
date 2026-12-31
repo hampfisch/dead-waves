@@ -1,0 +1,6 @@
+[configuration]
+entry_symbol = "smooth_loading_init"
+compatibility_minimum = "4.7"
+
+[libraries]
+macos = "res://addons/smooth_loading/libsmooth_loading.dylib"

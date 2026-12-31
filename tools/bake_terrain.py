@@ -33,6 +33,14 @@ def dunes(x, z, wl, seed):
     p = (x * .83 + z * .55) / wl + fbm(x / (wl * 3.5), z / (wl * 3.5), 3, seed) * 1.6
     t = p - np.floor(p)
     return np.where(t < .72, smooth(0, .72, t), 1 - smooth(.72, 1, t))
+EDGE = 320.  # metres from the middle to where the player is told to turn round (user, 28 Dec 2026). The desert goes on; nothing walls it in
+def border_wall(x, z, at):
+    e = (np.abs(x)**4 + np.abs(z)**4) ** .25
+    grad = np.sqrt(x**6 + z**6) / np.maximum(e, 1)**3
+    t = np.clip(((e - at) / np.maximum(grad, .5) + fbm(x / 210, z / 210, 2, 51) * 30 - 10) / 50, 0, 1)
+    q = .18  # even slope with rounded foot and crest, so no point is climbable
+    return np.where(t < q, t * t / (2 * q), np.where(t > 1 - q, 1 - q - (1 - t)**2 / (2 * q), t - q / 2)) / (1 - q)
+def crest_height(x, z): return 47 + fbm(x / 230, z / 230, 2, 61) * 15 + dunes(x, z, 75, 77) * 7
 def raw_height(x, z, border=True):
     r = np.hypot(x, z)
     h = fbm(x / 310, z / 310, 4, 3) * 5.0 + fbm(x / 46, z / 46, 3, 11) * .55
@@ -43,19 +51,27 @@ def raw_height(x, z, border=True):
     top = smooth(13, 4, r)
     h = h * (1 - .85 * smooth(60, 10, r)) + hill * (1 - top) + 36.2 * top
     e = (np.abs(x)**4 + np.abs(z)**4) ** .25
-    grad = np.sqrt(x**6 + z**6) / np.maximum(e, 1)**3
-    t = np.clip(((e - 442) / np.maximum(grad, .5) + fbm(x / 210, z / 210, 2, 51) * 30 - 10) / 50, 0, 1)
-    q = .18  # even slope with rounded foot and crest, so no point is climbable
-    wall = np.where(t < q, t * t / (2 * q), np.where(t > 1 - q, 1 - q - (1 - t)**2 / (2 * q), t - q / 2)) / (1 - q)
-    crest = 47 + fbm(x / 230, z / 230, 2, 61) * 15
     if not border: return h
-    h += wall * (crest + dunes(x, z, 75, 77) * 7)
-    out = smooth(505, 800, e)
-    h += out * (dunes(x, z, 210, 71) * 34 - 26)
-    far = smooth(2300, 4300, r)
-    ridge = 1 - np.abs(fbm(x / 1900, z / 1900, 5, 81))
-    mesa = smooth(.62, .74, ridge) * 260 + ridge**3 * 170 + fbm(x / 420, z / 420, 5, 91) * 45
-    return h + far * mesa
+    h += border_wall(x, z, 442) * crest_height(x, z)
+    return h
+def ridges(x, z, octaves, seed):
+    """Sharp crests and branching valleys: every octave is strongest on the crests of the one before."""
+    s, a, w = 0, .5, 1.
+    for o in range(octaves):
+        n = (1.06 - np.sqrt(np.clip(perlin(x * 2.03**o + 31.7 * o, z * 2.03**o - 11.9 * o, seed + o), -1, 1)**2 + (.12 if o < 2 else .05)**2))**2 * w
+        s = s + n * a; w = np.clip(n * 2.0, 0, 1); a *= .5
+    return s
+def far_height(x, z):
+    """What you see beyond the map: open desert, bare foothills, then a mountain range all round, lower in the south."""
+    r = np.hypot(x, z); a = np.arctan2(x, -z)
+    h = raw_height(x, z, False) + smooth(520, 800, r) * (dunes(x, z, 210, 71) * 9 - 4)
+    wx, wz = x + fbm(x / 900, z / 900, 3, 71) * 260, z + fbm(x / 900 + 9, z / 900, 3, 73) * 260
+    lone = smooth(.55, .80, fbm(x / 520, z / 520, 2, 87) + .35) * smooth(720, 1000, r) * smooth(2300, 1500, r)  # single rocky hills on the plain
+    h = h + lone * ridges(wx / 420, wz / 420, 6, 89) * 125
+    side = .74 + .26 * np.cos(a - .5) + .16 * np.sin(a * 3 + 1.) 
+    foot = 1500 + 300 * fbm(np.cos(a) * 1.7, np.sin(a) * 1.7, 3, 93)
+    hills = smooth(foot, foot + 1100, r); peaks = smooth(foot + 900, foot + 3000, r) * smooth(8800, 6800, r)
+    return h + hills * (30 + ridges(wx / 1050, wz / 1050, 7, 95) * 330 * side) + peaks * (ridges(wx / 2900, wz / 2900, 8, 97)* 1180 * side)
 
 ax = np.linspace(-HALF, HALF, N)
 X, Z = np.meshgrid(ax, ax)
@@ -79,11 +95,11 @@ def sample(A, x, z):
     i, j = fx.astype(int), fz.astype(int); a, b = fx - i, fz - j
     return (A[j, i] * (1 - a) + A[j, i + 1] * a) * (1 - b) + (A[j + 1, i] * (1 - a) + A[j + 1, i + 1] * a) * b
 ph = sample(raw_height(X, Z, False), path[:, 0], path[:, 1])
-inside = (np.abs(path).max(1) < 418)
+inside = (np.abs(path).max(1) < 418); drawn = np.abs(path).max(1) < 509
 k = np.hanning(61); k /= k.sum()
 ph_s = np.convolve(np.pad(ph, 30, mode="edge"), k, "valid") + .35
 dist = np.full(X.shape, 1e9); near = np.zeros(X.shape)
-for (px, pz), y, ok in zip(path, ph_s, inside):
+for (px, pz), y, ok in zip(path, ph_s, drawn):
     if not ok: continue
     i0, i1 = int(max(0, px + HALF - 28)), int(min(N, px + HALF + 29))
     j0, j1 = int(max(0, pz + HALF - 28)), int(min(N, pz + HALF + 29))
@@ -106,33 +122,24 @@ for deg, rad, half, high in cover:
     shape = np.where(out_ < 0, smooth(-26, 0, out_), 1 - smooth(0, 1, out_ / lee))
     H += crest * shape * smooth(7, 20, dist)
 
-# ---------- walkability: map must be sealed by dunes ----------
+# ---------- the smaller map: everything is laid out on the old, wide ground first, so nothing that stays has moved ----------
+closing = border_wall(X, Z, EDGE); H_wide = H; e_ = (np.abs(X)**4 + np.abs(Z)**4) ** .25
+H = H - border_wall(X, Z, 442) * crest_height(X, Z)
+off_road = smooth(8, 45, dist); H = H + smooth(335, 420, e_) * smooth(500, 440, e_) * np.clip(.45 + fbm(X / 90, Z / 90, 3, 63), 0, 1.2) * 5 * off_road  # low swells, and no wall
+rim = smooth(470, 508, np.maximum(np.abs(X), np.abs(Z))); H = H * (1 - rim) + (far_height(X, Z)) * rim  # meets the far landscape
+gz, gx = np.gradient(H_wide); slope_wide = np.degrees(np.arctan(np.hypot(gx, gz))); gx_wide, gz_wide = gx, gz
+
+# the player is told to turn round and held there, so steep dunes no longer have to seal the map
 gz, gx = np.gradient(H); slope = np.degrees(np.arctan(np.hypot(gx, gz)))
-walk = slope < 34.5
-reach = np.zeros_like(walk); reach[N // 2, N // 2] = True
-while True:
-    g = reach.copy()
-    g[1:] |= reach[:-1]; g[:-1] |= reach[1:]; g[:, 1:] |= reach[:, :-1]; g[:, :-1] |= reach[:, 1:]
-    g &= walk
-    if (g == reach).all(): break
-    reach = g
-E0 = (np.abs(X)**4 + np.abs(Z)**4) ** .25
-edge = reach[2].any() or reach[-3].any() or reach[:, 2].any() or reach[:, -3].any()
-if edge:
-    band = reach & (E0 > 470); jj, ii = np.nonzero(band)
-    for sec in range(16):
-        m = ((np.degrees(np.arctan2(jj - 512, ii - 512)) % 360) // 22.5) == sec
-        if m.any(): print("LEAK sector", sec, m.sum(), "at", ii[m][0] - 512, jj[m][0] - 512)
-    ring = [slope[int(512 + t), 512 + 60:512 + 61].round(0) for t in range(380, 512, 8)]; print("LEAK profile", np.r_[ring].ravel())
-    ring = [H[int(512 + t), 512 + 60].round(1) for t in range(380, 512, 8)]; print("LEAK profile", ring)
-print("SEALED", not edge, "walkable share", round(reach.mean(), 3), "height", H.min().round(1), H.max().round(1))
+print("SEALED by the edge at", EDGE, "height", H.min().round(1), H.max().round(1))
 
 # ---------- scatter ----------
+H_new, slope_new, gx_new, gz_new = H, slope, gx, gz; H, slope, gx, gz = H_wide, slope_wide, gx_wide, gz_wide
 R = np.hypot(X, Z)
 outcrop = smooth(.18, .55, fbm(X / 95, Z / 95, 3, 101))
 gravel = np.clip(smooth(-.1, .45, fbm(X / 60, Z / 60, 4, 111)) * .8 + smooth(150, 30, R) * .7 + outcrop * .5 + smooth(16, 7, dist) * .6, 0, 1)
 E4 = (np.abs(X)**4 + np.abs(Z)**4) ** .25
-gravel *= smooth(440, 380, E4)
+BIG = ("cliff", "boulder_a", "boulder_b", "boulder_c", "bush")  # these also stand beyond the edge
 scatter = {}
 taken = []
 def place(kind, count, prob, smin, smax, sink, clear_road=9, clear_top=9, keep=0., tilt=.15, power=2.):
@@ -189,6 +196,14 @@ for a0_, side in ((232, 1), (398, -1), (556, 1)):  # abandoned roadblocks
 for k in ("bush", "branch", "log", "boulder_a", "boulder_b", "boulder_c"): scatter[k] = [p for p in scatter[k] if all(np.hypot(p[0] - a, p[2] - b) > c + 1. for a, b, c in parked)]
 print("WRECKS", {k: len(scatter[k]) for k in scatter if k in SIZE or k in ("tyre", "barrel", "barrier")}, "road length", seg[-1].round())
 
+# ---------- back to the smaller map: drop what lies under its border ----------
+H, slope, gx, gz = H_new, slope_new, gx_new, gz_new
+for k in scatter: scatter[k] = [[p[0], p[1] + sample(H, p[0], p[2]) - sample(H_wide, p[0], p[2])] + p[2:] for p in scatter[k] if k in BIG or sample(closing, p[0], p[2]) < .03]
+cars = [c for c in cars if sample(closing, c[0], c[1]) < .03]
+on_map = np.array([sample(closing, x, z) < .06 for x, z in path]) & inside
+near_edge = 0 * closing
+print("SMALLER MAP", {k: len(v) for k, v in scatter.items()}, "road points", on_map.sum())
+
 # ---------- baked occlusion (sky visibility + rock contact) ----------
 ao = np.ones_like(H)
 for rad in (3, 8, 20, 48):
@@ -207,7 +222,7 @@ for kind, rad in (("cliff", 9.), ("boulder_a", 1.7), ("boulder_b", .75), ("bould
 for x, z, c in cars:
     i0, i1, j0, j1 = [int(np.clip(v, 0, N)) for v in (x + HALF - 6, x + HALF + 7, z + HALF - 6, z + HALF + 7)]
     ao[j0:j1, i0:i1] *= .62 + .38 * smooth(c * .5, c + 1.6, np.hypot(X[j0:j1, i0:i1] - x, Z[j0:j1, i0:i1] - z))
-rock = np.clip(smooth(27, 36, slope) * smooth(430, 400, E4) + smooth(.8, 1.15, outcrop + fbm(X / 17, Z / 17, 3, 131) * .35) * smooth(420, 390, E4) * smooth(12, 24, dist), 0, 1)
+rock = np.clip(smooth(27, 36, slope) + smooth(.8, 1.15, outcrop + fbm(X / 17, Z / 17, 3, 131) * .35) * smooth(12, 24, dist), 0, 1)
 control = np.dstack([gravel, rock, smooth(12, 4.5, dist), ao])
 
 # ---------- save ----------
@@ -224,13 +239,14 @@ H.astype("<f4").tofile(f"{OUT}/height.bin")
 save_png(f"{OUT}/control.png", control[:1024, :1024])
 nr = 1 / np.sqrt(gx**2 + gz**2 + 1); 
 # far landscape, polar rings
-ang = np.linspace(0, 2 * np.pi, 257)[:-1]; rad = 470 * (9000 / 470) ** (np.linspace(0, 1, 90))
+RINGS, SEG = 170, 640
+ang = np.linspace(0, 2 * np.pi, SEG + 1)[:-1]; rad = np.r_[470 * (1500 / 470) ** np.linspace(0, 1, 60, endpoint=False), np.linspace(1500, 7000, 95, endpoint=False), np.linspace(7000, 9000, 15)]
 A, RR = np.meshgrid(ang, rad); fx, fz = np.cos(A) * RR, np.sin(A) * RR
-fh = raw_height(fx, fz); inner = np.maximum(np.abs(fx), np.abs(fz)) < 540
-fh = np.where(inner, fh - 14, fh)
+sq = np.maximum(np.abs(fx), np.abs(fz)); fh = far_height(fx, fz) - 14 * smooth(511, 496, sq) - .25 * smooth(560, 530, sq)
 np.dstack([fx, fh, fz]).astype("<f4").tofile(f"{OUT}/far.bin")
+up = np.degrees(np.arctan2(fh - 38, RR)).max(0); print("MOUNTAINS stand", up.min().round(1), "to", up.max().round(1), "degrees above the horizon")
 json.dump({"scatter": {k: np.round(v, 3).tolist() for k, v in scatter.items()},
-           "road": np.round(np.c_[path[inside], ph_s[inside]], 3).tolist(), "far": [90, 256]}, open(f"{OUT}/layout.json", "w"))
+           "road": np.round(np.c_[path[on_map], ph_s[on_map]], 3).tolist(), "road_drawn": np.round(np.c_[path[drawn], ph_s[drawn]], 3).tolist(), "far": [RINGS, SEG]}, open(f"{OUT}/layout.json", "w"))
 # sun position in the sky scan
 im = bpy.data.images.load(f"{ROOT}/assets/hdri/qwantani_noon_puresky.hdr"); w, h = im.size
 p = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(p); L = p.reshape(h, w, 4)[::-1][..., :3].sum(2)

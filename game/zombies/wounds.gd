@@ -45,13 +45,17 @@ func hit(part: int, damage: float) -> Dictionary:
 	var zone: String = ZONE[part]
 	var dealt: float = damage * float(_cfg.get_value("zones", zone))
 	health -= dealt
-	if zone != "torso":
+	if part == HEAD:
+		if health <= 0.0:  # the last bullet hit the head: that is a headshot, and the head bursts
+			sever(HEAD)
+			out.lost = HEAD
+	elif zone != "torso":
 		_limb_damage[LIMB_OF[part]] += damage
 		if _limb_damage[LIMB_OF[part]] >= float(_cfg.get_value(_type, zone + "_health")):
-			_sever(part)
+			sever(part)
 			_limb_damage[LIMB_OF[part]] = 0.0
 			out.lost = part
-	if not has(HEAD) or health <= 0.0:
+	if health <= 0.0:
 		dead = true
 		out.killed = true
 	elif zone == "leg" and out.lost >= 0 and not crawling:
@@ -62,7 +66,8 @@ func hit(part: int, damage: float) -> Dictionary:
 	return out
 
 
-func _sever(part: int) -> void:
+## Takes a part off, and what hangs on it.
+func sever(part: int) -> void:
 	gone |= 1 << part
 	if part in [ARM_L, ARM_R, LEG_L, LEG_R]:
 		gone |= 1 << (part + 1)

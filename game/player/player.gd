@@ -2,6 +2,8 @@ class_name Player
 extends CharacterBody3D
 ## Movement, stance and looking around. The camera is smoothed between physics steps.
 
+signal fell  ## from high enough to hurt
+
 enum Stance {STAND, CROUCH, PRONE}
 
 var stance := Stance.STAND
@@ -11,10 +13,14 @@ var view_offset := Vector2.ZERO  ## extra look angle from recoil and sway, set b
 var look_scale := 1.0  ## mouse slows down while zoomed, set by the rifle
 var aiming := false
 var controls_on := false
+var hands_full := false  ## carrying a turret, so no gun
+var vehicle: Tank  ## set while inside; the tank then moves the player and the camera
+var sight_override := false  ## set by automated tests
 var health := Health.new(Data.player)
 var down := 0.0  ## 1 = fallen over dead
 var horde: Horde
 var on_road := func(_at: Vector3) -> bool: return false  ## set by the game
+var ground := func(_at: Vector3) -> String: return "step_sand"  ## which footsteps to play, set by the game
 var speed_share := 0.0  ## 0 still, 1 walking pace or faster
 var _height := 1.8
 var _from := Vector3.ZERO
@@ -23,6 +29,7 @@ var _bob := 0.0
 var _step := 0.0
 var _landing := 0.0
 var _fall := 0.0
+var _peak := -1e9  ## highest point since the feet left the ground
 var _flinch := Vector2.ZERO
 
 @onready var camera: Camera3D = $Camera
@@ -35,6 +42,7 @@ func _ready() -> void:
 	floor_snap_length = 0.45
 	_height = _v("body", "stand_height")
 	camera.fov = _v("view", "field_of_view")
+	collision_mask |= Building.FENCE
 	place(global_position, yaw)
 
 
@@ -45,10 +53,12 @@ func _v(section: String, key: String) -> float:
 func place(at: Vector3, facing: float) -> void:
 	global_position = at
 	velocity = Vector3.ZERO
-	_from = at
-	_to = at
+	_from = at + Vector3.UP * (_height - _v("body", "eye_below_top"))
+	_to = _from
+	_peak = at.y
 	yaw = facing
 	pitch = 0.0
+	camera.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)), _from)  # the eye arrives with the body, not a frame later
 
 
 func revive() -> void:
@@ -56,8 +66,32 @@ func revive() -> void:
 	health = Health.new(Data.player)
 	health.god = god
 	down = 0.0
+	board(null)
 	stance = Stance.STAND
 	_flinch = Vector2.ZERO
+
+
+## Climbs into a tank, or out of it with null.
+func board(tank: Tank) -> void:
+	vehicle = tank
+	_shape.disabled = tank != null
+	stance = Stance.STAND
+	aiming = false
+	speed_share = 0.0
+	view_offset = Vector2.ZERO
+	_flinch = Vector2.ZERO
+
+
+func ride_to(at: Vector3) -> void:
+	global_position = at
+	velocity = Vector3.ZERO
+	_from = at + Vector3.UP * (_height - _v("body", "eye_below_top"))
+	_to = _from
+
+
+## Where the player's own eyes are, without bob or recoil.
+func eye_view() -> Transform3D:
+	return Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), _from.lerp(_to, Engine.get_physics_interpolation_fraction()))
 
 
 ## Returns true if this hit killed the player.
@@ -76,6 +110,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := 0.0021 * look_scale * (Settings.scoped_sensitivity if aiming else Settings.sensitivity)
 		yaw = wrapf(yaw - event.relative.x * k, -PI, PI)
 		pitch = clampf(pitch - event.relative.y * k, -1.5, 1.5)
+	elif vehicle:
+		return
 	elif event.is_action_pressed("crouch"):
 		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
 	elif event.is_action_pressed("prone"):
@@ -98,6 +134,8 @@ func is_sprinting() -> bool:
 
 
 func _physics_process(delta: float) -> void:
+	if vehicle:
+		return
 	var target := _stance_height(stance)
 	_height = move_toward(_height, target, delta * _v("body", "stance_speed") * maxf(absf(target - _height), 0.12) * 1.6)
 	_capsule.radius = minf(0.32, _height * 0.5)
@@ -119,10 +157,14 @@ func _physics_process(delta: float) -> void:
 	velocity.x = flat.x
 	velocity.z = flat.z
 	var g := _v("jump", "gravity")
+	_peak = maxf(_peak, global_position.y)
 	if grounded:
+		if _peak - global_position.y > _v("fall", "hurts_from"):
+			fell.emit()
+		_peak = global_position.y
 		if _fall < -4.0:
 			_landing = clampf(-_fall * 0.02, 0.0, 0.25)
-			Sfx.play("step_sand", 0.0, 0.1)
+			Sfx.play(ground.call(global_position), 0.0, 0.1, 0.85)
 		_fall = 0.0
 		if controls_on and Input.is_action_just_pressed("jump"):
 			if stance == Stance.STAND:
@@ -133,6 +175,14 @@ func _physics_process(delta: float) -> void:
 		velocity.y -= g * delta
 		_fall = velocity.y
 	move_and_slide()
+	var soil := Ground.height(global_position.x, global_position.z)
+	if global_position.y < soil - 0.8:  # squeezed through the ground by something heavy: straight back up
+		global_position.y = soil + 0.1
+		velocity = Vector3.ZERO
+	var far := Ground.out(global_position.x, global_position.z)
+	if far > Ground.STOP:  # the end of the map: nothing to see, the feet just get no further
+		global_position.x *= Ground.STOP / far
+		global_position.z *= Ground.STOP / far
 	if horde and not health.is_dead():
 		var out := horde.shove(global_position)
 		if out != Vector3.ZERO:
@@ -146,7 +196,7 @@ func _physics_process(delta: float) -> void:
 		_bob += delta * ground_speed / stride * PI
 		if _step > stride:
 			_step = 0.0
-			Sfx.play("step_road" if on_road.call(global_position) else "step_sand", [-6.0, -14.0, -18.0][stance] + (4.0 if is_sprinting() else 0.0), 0.12)
+			Sfx.play(ground.call(global_position), _v("footsteps", ["stand", "crouch", "prone"][stance]) + (_v("footsteps", "sprint_extra") if is_sprinting() else 0.0), 0.12)
 	_from = _to
 	_to = global_position + Vector3.UP * (_height - _v("body", "eye_below_top"))
 
@@ -155,6 +205,8 @@ func _process(delta: float) -> void:
 	health.advance(delta)
 	if health.is_dead():
 		down = move_toward(down, 1.0, delta / 0.9)
+	if vehicle:
+		return
 	_flinch *= exp(-delta * 7.0)
 	_landing = move_toward(_landing, 0.0, delta * 0.7)
 	var bob := _v("view", "head_bob") * speed_share * (0.25 if aiming else 1.0)

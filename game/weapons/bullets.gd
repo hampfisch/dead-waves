@@ -4,12 +4,13 @@ extends Node3D
 
 signal hit(info: Dictionary)
 
-const MAX := 64
+const MAX := 600  ## 25 turrets keep up to 135 in the air, four miniguns another 120
 const MASK := 0b11
 
 var ballistics: Ballistics
 var wind: Wind
 var horde: Horde
+var trails: AirTrails
 var show_paths := false
 var _live: Array[Dictionary] = []
 var _query := PhysicsRayQueryParameters3D.new()
@@ -34,17 +35,20 @@ func setup(b: Ballistics, w: Wind) -> void:
 	add_child(mi)
 
 
-func fire(origin: Vector3, look: Basis, damage: float, flight: Ballistics = ballistics, pierce := 1) -> void:
+func fire(origin: Vector3, look: Basis, damage: float, flight: Ballistics = ballistics, pierce := 1, shell := false, by: RefCounted = null, ray := false, muzzle := Vector3.ZERO, pellet := {}) -> void:
 	if _live.size() >= MAX:
 		_live.pop_front()
-	_live.append({"pos": origin, "vel": flight.launch_velocity(look), "flight": flight, "t": 0.0, "from": origin, "damage": damage, "pierce": pierce, "through": [],
-		"path": PackedVector3Array([origin])})
+	_live.append({"pos": origin, "vel": flight.launch_velocity(look), "flight": flight, "t": 0.0, "from": origin, "shell": shell, "by": by, "ray": ray, "muzzle": muzzle, "damage": damage, "pierce": pierce, "through": [], "pellet": pellet,
+		"path": PackedVector3Array([origin]), "trail": trails.begin(origin) if trails and not shell and not ray and not by and not pellet.get("quiet", false) else null})
 
 
 func _physics_process(delta: float) -> void:
 	var space := get_world_3d().direct_space_state
 	for i in range(_live.size() - 1, -1, -1):
-		if _fly(_live[i], delta, space):
+		var done := _fly(_live[i], delta, space)
+		if _live[i].trail:
+			trails.follow(_live[i].trail, _live[i].path[-1], done)
+		if done:
 			_keep_path(_live[i].path)
 			_live.remove_at(i)
 
@@ -67,7 +71,15 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 			r.velocity = b.vel
 			r.distance = b.from.distance_to(r.position)
 			r.damage = b.damage
+			if b.pellet:  # shot loses its bite quickly
+				var spent := inverse_lerp(b.pellet.fade[0], b.pellet.fade[1], r.distance)
+				r.damage *= lerpf(1.0, b.pellet.faded, clampf(spent, 0.0, 1.0))
+				r.shot = b.pellet.shot
 			r.time = b.t
+			r.shell = b.shell
+			r.ray = b.ray
+			r.by = b.by
+			r.from = b.from
 			hit.emit(r)
 			b.pierce -= 1
 			if r.collider is Zombie and b.pierce > 0:
@@ -84,6 +96,8 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 
 func clear_all() -> void:
 	_live.clear()
+	if trails:
+		trails.clear_all()
 	_paths.clear()
 	_draw_paths()
 

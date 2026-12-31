@@ -60,6 +60,12 @@ func refill() -> void:
 	rifle.forget(held)
 
 
+## Max ammo.
+func fill_spares() -> void:
+	for id in guns:
+		rifle.fill_spare(id)
+
+
 ## Rounds carried, counted as rounds of the starting gun.
 func rounds() -> int:
 	var n := 0.0
@@ -69,7 +75,7 @@ func rounds() -> int:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player.controls_on:
+	if not player.controls_on or player.vehicle or player.hands_full:
 		return
 	for i in MOST:
 		if event.is_action_pressed("weapon_%d" % (i + 1)):
@@ -92,7 +98,7 @@ func switch(to: int) -> void:
 
 ## The old gun goes down before the new one comes up.
 func _process(_delta: float) -> void:
-	if player.health.is_dead():
+	if player.health.is_dead() or player.vehicle or player.hands_full:
 		rifle.active = false
 		return
 	if not ready_() and rifle.stow >= 1.0:

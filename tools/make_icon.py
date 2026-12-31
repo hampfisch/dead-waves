@@ -3,7 +3,7 @@ Run: Blender -b --factory-startup -P tools/make_icon.py   Writes assets/icon.png
 import bpy, math, os, numpy as np
 from mathutils import Vector
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__))); N = 2048; TMP = f"{ROOT}/build/icon_zombie.png"; os.makedirs(f"{ROOT}/build", exist_ok=True)
-bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=f"{ROOT}/assets/models/zombies/shambler.glb")
+bpy.ops.wm.read_factory_settings(use_empty=True); bpy.ops.import_scene.gltf(filepath=f"{ROOT}/build/old/shambler.glb")
 rig = next(o for o in bpy.data.objects if o.type == "ARMATURE"); body = next(o for o in rig.children_recursive if o.type == "MESH" and not o.name.startswith("Gib"))
 for o in bpy.data.objects: o.hide_render = o not in (rig, body)
 act = next(a for a in bpy.data.actions if a.name.startswith("walk_b")); rig.animation_data_create(); rig.animation_data.action = act

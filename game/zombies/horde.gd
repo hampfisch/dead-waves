@@ -14,6 +14,7 @@ var _rigs := {}  ## model name -> ZombieRig. Types may share a model, and then s
 var cost_ms := 0.0  ## time spent in the last frame, for the speed tests
 var frozen := false
 var _all: Array[Zombie] = []
+signal caught_inside  ## one has climbed into the tank
 var _live: Array[Zombie] = []  ## alive or falling
 var _dead: Array[Zombie] = []
 var _turn := 0
@@ -22,11 +23,30 @@ var _asked: Array[Zombie] = []
 var _asked_life: PackedInt32Array = []
 var _ways: Array[PackedVector2Array] = []
 var _tick := 0
+var _goals := PackedVector3Array()  ## where each search leads
 var _groan := 0.0
+var _far_cry := 12.0
+var _steps := 0.0  ## how many footsteps may still sound; refills all the time
 var _ray := PhysicsRayQueryParameters3D.new()
 var _dust: GPUParticles3D
 var _game: Game
 var _far: float
+var tank: Tank
+var building: Building
+var turrets: Turrets
+var _beat := 0.016  ## how long a frame takes lately
+var _numbers := {}
+var toughness := 1.0  ## health of new zombies, times their type's own. Set each wave
+
+
+## A type's section of zombies.cfg as a plain table: asking the file itself hundreds of times a frame is slow.
+func numbers(type: String) -> Dictionary:
+	if type not in _numbers:
+		var all := {}
+		for key in Data.zombies.get_section_keys(type):
+			all[key] = Data.zombies.get_value(type, key)
+		_numbers[type] = all
+	return _numbers[type]
 
 
 func setup(game: Game) -> void:
@@ -45,7 +65,8 @@ func setup(game: Game) -> void:
 	grain.noise = FastNoiseLite.new()
 	(grain.noise as FastNoiseLite).fractal_octaves = 5
 	for r: ZombieRig in _rigs.values():
-		r.material.set_shader_parameter("grain", grain)
+		for p in r.people:
+			p.material.set_shader_parameter("grain", grain)
 	gore.setup(rig)
 	_far = Data.zombies.get_value("dust", "visible_from")
 	_dust = Gore.emitter(760, 3.6, Vector2(1.3, 3.0), 0.0, 0.0, Vector2(0.3, 1.7), 0.2, Color(0.93, 0.80, 0.63), 0.85)
@@ -53,10 +74,11 @@ func setup(game: Game) -> void:
 	m.set_shader_parameter("fade_near", _far)
 	add_child(_dust)
 	for r: ZombieRig in _rigs.values():
-		for i in int(Data.zombies.get_value("crowd", "most_alive")) + int(Data.zombies.get_value("crowd", "bodies")):
+		for i in int(Data.zombies.get_value("crowd", "most_alive")) + int(Data.zombies.get_value("crowd", "bodies")) + int(Data.zombies.get_value("crowd", "falling")):
 			var z := Zombie.new()
 			add_child(z)
 			z.setup(self, r)
+			z.slot = _all.size()
 			_all.append(z)
 
 
@@ -65,6 +87,11 @@ func alive_count() -> int:
 	for z in _live:
 		n += 1 if z.alive() else 0
 	return n
+
+
+## How many more could appear this moment. After a big blast many are still falling, and those cannot be used again yet.
+func spare() -> int:
+	return _all.size() - _live.size()
 
 
 func spawn(at: Vector3, type := "shambler") -> Zombie:
@@ -88,6 +115,42 @@ func spawn(at: Vector3, type := "shambler") -> Zombie:
 	z.spawn(at, atan2(to.x, to.z), type)
 	_live.append(z)
 	return z
+
+
+## Everybody goes for whatever is nearest: the player or a standing turret. On another floor the walk up the stairs counts.
+func _choose(z: Zombie, player: Vector3) -> void:
+	if z.state == Zombie.ATTACK and (not z.quarry or z.quarry.up):
+		return
+	var at := z.global_position
+	var before := z.quarry
+	var here := Vector2.ZERO
+	var foot := Vector3(0, -1, 0)
+	if building:
+		here = building._local(at)
+		if building.near(at.x, at.z):
+			foot = building.footing(at)
+	var nearest := Vector2(at.x - player.x, at.z - player.z).length()
+	if building and absf(at.y - player.y) > 1.0 and building.near(player.x, player.z):
+		nearest = building.walk_length(here, foot, building._local(player), building.footing(player))
+	nearest *= 0.85 if not before else 1.0  # a little loyal, so nobody dithers in the middle
+	z.quarry = null
+	for t in turrets.up_now:
+		var loyal := 0.85 if t == before else 1.0
+		var p := t.node.position
+		var d := Vector2(at.x - p.x, at.z - p.z).length() * loyal
+		if d < nearest and building and absf(at.y - p.y) > 1.0 and building.near(p.x, p.z):
+			d = maxf(d, building.walk_length(here, foot, t.local, t.foot) * loyal)
+		if d < nearest:
+			nearest = d
+			z.quarry = t
+	if z.quarry != before:
+		z.path.clear()
+		z.measure()
+
+
+## What a zombie is after, on the ground.
+func goal_of(z: Zombie) -> Vector2:
+	return Vector2(z.quarry.node.position.x, z.quarry.node.position.z) if z.quarry else target_flat()
 
 
 func living() -> Array[Zombie]:
@@ -122,7 +185,7 @@ func find_cover(side: float, width: float, near: float, far: float) -> Vector2:
 			width = TAU
 		var a := side + randf_range(-0.5, 0.5) * width
 		var p := c + Vector2(sin(a), -cos(a)) * randf_range(near, far)
-		if paths.blocked(p.x, p.y) or maxf(absf(p.x), absf(p.y)) > 405.0:
+		if paths.blocked(p.x, p.y) or maxf(absf(p.x), absf(p.y)) > Ground.EDGE:
 			continue
 		if hidden(p):
 			return p
@@ -147,9 +210,32 @@ func unseen(p: Vector2) -> bool:
 	return hidden(p) or not _game.player.camera.is_position_in_frustum(Vector3(p.x, Ground.height(p.x, p.y) + 1.0, p.y))
 
 
+## The same for a zombie, which may be upstairs.
+func out_of_sight(z: Zombie) -> bool:
+	_ray.from = _game.player.camera.global_position
+	_ray.collision_mask = 1
+	_ray.to = z.global_position + Vector3.UP * 1.6
+	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty() or not _game.player.camera.is_position_in_frustum(z.global_position + Vector3.UP)
+
+
+## True where a zombie at height y cannot go.
+func stops(x: float, z: float, y: float) -> bool:
+	return building.stops(x, z, y) if building and building.near(x, z) else paths.blocked(x, z)
+
+
+## No wall between a zombie and somebody it wants to hit.
+func open_between(a: Vector3, b: Vector3) -> bool:
+	if not building or not building.near(a.x, a.z):
+		return true
+	_ray.from = a + Vector3.UP * 1.1
+	_ray.collision_mask = 1
+	_ray.to = b + Vector3.UP * 0.9
+	return get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+
+
 ## Puts a stuck zombie into cover nearer the player, but only while nobody is looking at it.
 func move_closer(z: Zombie) -> bool:
-	if not unseen(z.flat()):
+	if not out_of_sight(z):
 		return false
 	var to := z.flat() - target_flat()
 	var p := find_cover(atan2(to.x, -to.y), 2.5, 35.0, 90.0)
@@ -165,7 +251,7 @@ func spawn_around(near: float, far: float, yaw := 0.0, spread := PI, type := "sh
 	for i in 30:
 		var a := yaw + randf_range(-spread, spread)
 		var p := c + Vector3(-sin(a), 0, -cos(a)) * randf_range(near, far)
-		if not paths.blocked(p.x, p.z) and maxf(absf(p.x), absf(p.z)) < 420.0:
+		if not paths.blocked(p.x, p.z) and maxf(absf(p.x), absf(p.z)) < Ground.EDGE:
 			return spawn(Vector3(p.x, 0, p.z), type)
 	return null
 
@@ -175,6 +261,8 @@ func clear_all() -> void:
 		z.retire()
 	_live.clear()
 	_dead.clear()
+	if tank:
+		tank.boarders.clear()
 
 
 func _process(delta: float) -> void:
@@ -182,13 +270,19 @@ func _process(delta: float) -> void:
 		return
 	var began := Time.get_ticks_usec()
 	_tick += 1
+	_beat = lerpf(_beat, clampf(delta, 0.004, 0.034), 0.05)
 	_find_ways()
 	if _tick % 3 == 0:
 		_spread_out()
 	var cam := _game.player.camera
 	var eye := cam.global_position
 	var target := _game.player.global_position
+	var driver := tank and tank.manned
 	var zoom := 0.6 / tan(deg_to_rad(cam.fov) * 0.5)
+	var puffs: float = Data.zombies.get_value("dust", "puffs_per_metre")
+	var think_far: float = Data.zombies.get_value("crowd", "think_far")
+	var think_scoped: float = Data.zombies.get_value("crowd", "think_scoped")
+	var think_unseen: float = Data.zombies.get_value("crowd", "think_unseen")
 	for i in range(_live.size() - 1, -1, -1):
 		var z := _live[i]
 		var p := z.global_position
@@ -205,11 +299,44 @@ func _process(delta: float) -> void:
 				interval = 0.045
 			elif apparent > 22.0:
 				interval = 0.03
-		z.tick(delta, target, interval)
+		# everyone has a turn of their own: a whole crowd moving its bones in one frame would be felt
+		var think := true
+		if interval > 0.0:
+			var due := (_tick + z.slot) % maxi(roundi(interval / _beat), 1) == 0
+			think = (_tick + z.slot) % maxi(roundi((think_unseen if interval >= 0.2 else think_far) / _beat), 1) == 0
+			interval = 0.0 if due else 1e6
+		elif d > 25.0:  # large in the scope: every movement of the body shows, but gliding between two thoughts does not
+			think = (_tick + z.slot) % maxi(roundi(think_scoped / _beat), 1) == 0
+		if tank and z.alive() and absf(p.x - tank.global_position.x) < 3.4 and absf(p.z - tank.global_position.z) < 3.4 and z.state != Zombie.BOARD and tank.runs_over(p):
+			run_over(z)
+		if z.state == Zombie.BOARD:
+			z.climb_in(delta, interval)
+			continue
+		if turrets and z.alive() and ((i + _tick) % 8 == 0 or (z.quarry and not z.quarry.up)):
+			_choose(z, target)
+		if not think and d > 25.0 and not (building and building.near(p.x, p.z)) \
+				and not (tank and absf(p.x - tank.global_position.x) < 14.0 and absf(p.z - tank.global_position.z) < 14.0) \
+				and z.coast(delta, interval):
+			pass  # far off: it glides on and thinks again in a moment
+		elif z.quarry:
+			z.tick(delta, z.quarry.node.position, interval)
+		elif driver:  # they go for the nearest place to climb the tank; those with no room up there beat on it, and nobody dodges a charging one
+			var side := tank.foothold(p) if tank.may_climb() else tank.nearest(p)
+			z.tick(delta, Vector3(side.x, p.y if absf(p.y - target.y) < 2.6 else target.y, side.z), interval)
+		else:
+			z.tick(delta, target, interval)
+		if z.tread > 0.75:
+			z.tread = 0.0
+			if d < 22.0 and _steps >= 1.0 and z.alive():
+				_steps -= 1.0
+				Sfx.play_at("zombie_step", p, -8.0, 0.12, 1.25 if z.type == "runner" else 1.0)
+		if not z.screamed and d < 45.0 and z.type == "runner" and z.alive():
+			z.screamed = true
+			Sfx.play_at("runner_scream", p + Vector3.UP * 1.5, 7.0, 0.1)
 		if z.state == Zombie.CORPSE:
 			_live.remove_at(i)
 			_dead.append(z)
-		elif z.step > 1.0 / float(Data.zombies.get_value("dust", "puffs_per_metre")):
+		elif z.step > 1.0 / puffs:
 			z.step = randf() * 0.4
 			if d > _far * 0.5:
 				_dust.emit_particle(Transform3D(Basis(), p + Vector3(randfn(0, 0.2), 0.3, randfn(0, 0.2))),
@@ -217,10 +344,21 @@ func _process(delta: float) -> void:
 	_tidy(delta)
 	_groan -= delta
 	if _groan <= 0.0:
-		_groan = randf_range(0.7, 2.4)
+		_groan = randf_range(0.7, 2.4) / (1.0 + _live.size() * 0.03)  # a big crowd is never quiet
 		var z: Zombie = _live.pick_random() if _live else null
-		if z and z.alive() and z.global_position.distance_to(eye) < 260.0:
-			Sfx.play_at("zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12, z.voice())
+		if z and randf() < 0.5:  # the near ones talk most
+			var other: Zombie = _live.pick_random()
+			z = other if eye.distance_squared_to(other.global_position) < eye.distance_squared_to(z.global_position) else z
+		if z and z.alive():
+			var d := z.global_position.distance_to(eye)
+			if d < 260.0:
+				Sfx.play_at("zombie_near" if d < 16.0 else "zombie_groan", z.global_position + Vector3.UP * 1.5, 2.0, 0.12, z.voice())
+	_steps = minf(_steps + delta * 9.0, 3.0)
+	_far_cry -= delta
+	if _far_cry <= 0.0:  # something out there, more often in the dark
+		_far_cry = randf_range(14.0, 30.0) * lerpf(0.5, 1.0, _game.day.day)
+		var a := randf() * TAU
+		Sfx.play_at("zombie_far", eye + Vector3(cos(a), 0.0, sin(a)) * randf_range(120.0, 200.0), 4.0, 0.1)
 	cost_ms = (Time.get_ticks_usec() - began) / 1000.0
 
 
@@ -235,25 +373,38 @@ func _find_ways() -> void:
 			var z := _asked[i]
 			if z.alive() and z.life == _asked_life[i]:
 				z.path = _ways[i]
+				z.measure()
+	if building:
+		building.settle()
 	_asked.clear()
 	_asked_life.clear()
-	var from := PackedVector2Array()
-	for n in mini(4, _live.size()):
-		_turn = (_turn + 1) % _live.size()
-		var z := _live[_turn]
-		if z.alive():
+	var from := PackedVector3Array()
+	_goals = PackedVector3Array()
+	for z in _live:  # first those who have just changed their mind and know no way yet
+		if _asked.size() >= 3:
+			break
+		if z.path.is_empty() and z.alive() and z.state != Zombie.BOARD:
 			_asked.append(z)
 			_asked_life.append(z.life)
-			from.append(z.flat())
+			from.append(z.global_position)
+			_goals.append(z.quarry.node.position if z.quarry else _game.player.global_position)
+	for n in mini(4 - _asked.size(), _live.size()):
+		_turn = (_turn + 1) % _live.size()
+		var z := _live[_turn]
+		if z.alive() and z not in _asked:
+			_asked.append(z)
+			_asked_life.append(z.life)
+			from.append(z.global_position)
+			_goals.append(z.quarry.node.position if z.quarry else _game.player.global_position)
 	if from:
-		var to := Vector2(_game.player.global_position.x, _game.player.global_position.z)
 		_ways.resize(from.size())
-		_search = WorkerThreadPool.add_task(_search_ways.bind(from, to), true)
+		_search = WorkerThreadPool.add_task(_search_ways.bind(from, _goals), true)
 
 
-func _search_ways(from: PackedVector2Array, to: Vector2) -> void:
+func _search_ways(from: PackedVector3Array, goals: PackedVector3Array) -> void:
 	for i in from.size():
-		_ways[i] = paths.find(from[i], to)
+		var to := goals[i]
+		_ways[i] = building.route(paths, from[i], to) if building else paths.find(Vector2(from[i].x, from[i].z), Vector2(to.x, to.z))
 
 
 func _exit_tree() -> void:
@@ -266,18 +417,25 @@ func _exit_tree() -> void:
 func _spread_out() -> void:
 	var space: float = Data.zombies.get_value("crowd", "personal_space")
 	var n := _live.size()
-	var at := PackedVector2Array()
+	# sorted from west to east, so each only has to look at the few right beside it
+	var row := PackedVector3Array()
 	var push := PackedVector2Array()
-	at.resize(n)
 	push.resize(n)
 	for i in n:
-		at[i] = _live[i].flat()
-	for i in n:
-		if not _live[i].alive():
-			continue
-		for j in range(i + 1, n):
-			var d := at[i] - at[j]
-			if absf(d.x) < space and absf(d.y) < space and _live[j].alive():
+		var z := _live[i]
+		if z.alive() and z.state != Zombie.BOARD:
+			row.append(Vector3(z.global_position.x, z.global_position.z, i))
+	row.sort()
+	for a in row.size():
+		var one := row[a]
+		var i := int(one.z)
+		for b in range(a + 1, row.size()):
+			var two := row[b]
+			if two.x - one.x >= space:
+				break
+			var d := Vector2(one.x - two.x, one.y - two.y)
+			var j := int(two.z)
+			if absf(d.y) < space and absf(_live[i].global_position.y - _live[j].global_position.y) < 1.5:
 				var l := d.length()
 				if l < space:
 					var f := (d / l if l > 0.01 else Vector2.RIGHT.rotated(i)) * (space - l) * 2.2
@@ -324,9 +482,18 @@ func sweep(a: Vector3, b: Vector3, skip := []) -> Dictionary:
 func hit(info: Dictionary) -> Dictionary:
 	var z: Zombie = info.collider
 	var living := z.alive()
-	var r := z.take_hit(info.part, info.damage, info.position, info.velocity.normalized())
-	Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
-	if living:
+	z.by_turret = info.get("by") != null and info.by.kind != "heavy"
+	var r := z.take_hit(info.part, info.damage if not _game.cheats_menu.on.strong else 1e5, info.position, info.velocity.normalized(), _force(info))
+	z.by_turret = false
+	var again: bool = info.has("shot") and z.last_shot == info.shot  # another pellet of the same shell
+	z.last_shot = info.get("shot", 0)
+	if not again or r.lost == Wounds.HEAD:
+		Sfx.play_at("head_burst" if r.lost == Wounds.HEAD else "flesh_hit", info.position, 8.0)
+	var gun: Turrets.Turret = info.get("by")
+	if gun:
+		if living and r.killed:
+			turrets.scored(gun)
+	elif living and (r.killed or not again):  # one shell pays for one hit
 		landed.emit(r.killed, info.part == Wounds.HEAD)
 	if r.killed:
 		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
@@ -334,6 +501,62 @@ func hit(info: Dictionary) -> Dictionary:
 		if r.lost != Wounds.HEAD:
 			Sfx.play_at("zombie_death", info.position, 4.0, 0.1, z.voice())
 	return r
+
+
+## What tears it: the 20 mm turret, something as heavy as the .50 cal, or an ordinary bullet.
+func _force(info: Dictionary) -> int:
+	var gun: Turrets.Turret = info.get("by")
+	if gun and gun.kind == "heavy":
+		return Zombie.CANNON
+	return Zombie.HEAVY if not info.get("ray", false) and info.damage >= gore._v("heavy_from") else Zombie.BULLET
+
+
+## Caught by an exploding shell `d` metres away. Close ones lose limbs and fly. Returns true if it died.
+func maul(z: Zombie, damage: float, at: Vector3, d: float, distance: float, reach := 0.0, throw := 0.0) -> bool:
+	var shell := reach <= 0.0
+	reach = reach if reach > 0.0 else float(Data.tank.get_value("blast", "hurt_radius"))
+	throw = throw if throw > 0.0 else float(Data.tank.get_value("blast", "throw_speed"))
+	var away := z.global_position - at
+	away.y = 0.0
+	away = away.normalized() if away.length() > 0.05 else Vector3.RIGHT.rotated(Vector3.UP, randf() * TAU)
+	var close := clampf(1.0 - d / reach, 0.0, 1.0)
+	var r := {"killed": false}
+	var torn: bool = shell and damage >= z.wounds.health and d < float(Data.tank.get_value("blast", "tears_radius"))
+	for part: int in [] if torn else [[Wounds.LEG_L, Wounds.SHIN_L].pick_random(), [Wounds.LEG_R, Wounds.SHIN_R].pick_random(), [Wounds.ARM_L, Wounds.FOREARM_L].pick_random(), [Wounds.ARM_R, Wounds.FOREARM_R].pick_random()]:
+		if z.alive() and randf() < close * 0.85:
+			r = z.take_hit(part, minf(damage, 60.0), z.part_position(part), away)
+	if z.alive():
+		r = z.take_hit(Wounds.TORSO, damage, z.part_position(Wounds.TORSO), away)
+	landed.emit(r.killed, false)
+	if r.killed:
+		var speed := throw
+		if torn:
+			z.tear_apart(away * speed * randf_range(0.35, 0.95) * close + Vector3.UP * speed * randf_range(0.35, 0.9) * close, 1.5 + 3.5 * close)
+			killed.emit(z, false, distance)
+			Sfx.play_at("head_burst", z.global_position, 9.0)
+			return true
+		z.fling(away * speed * randf_range(0.25, 0.6) * close + Vector3.UP * maxf(1.8, speed * randf_range(0.65, 1.0) * close))
+		killed.emit(z, false, distance)
+		Sfx.play_at("flesh_hit", z.global_position, 8.0)
+	return r.killed
+
+
+## Under the tracks.
+func run_over(z: Zombie) -> void:
+	var at := z.global_position + Vector3.UP * 0.5
+	var ahead := tank.run_over_dir()
+	if randf() < 0.6:
+		z.take_hit([Wounds.LEG_L, Wounds.LEG_R, Wounds.ARM_L, Wounds.ARM_R].pick_random(), 100.0, at, ahead)
+	var r := z.take_hit(Wounds.TORSO, 9999.0, at, ahead) if z.alive() else {"killed": true}
+	z.flatten()
+	landed.emit(r.killed, false)
+	killed.emit(z, false, 0.0)
+	gore.stain(z.global_position, randf_range(1.6, 2.4), 1.5)
+	gore.spray(at, (ahead + Vector3.UP).normalized(), 3.0)
+	gore.bits(at, (ahead + Vector3.UP * 0.6).normalized(), 9, 4.0)
+	gore.throw(rig.innards[["Guts_0", "Guts_1"].pick_random()], z.who.material, Transform3D(Basis(), at), ahead * 2.0 + Vector3.UP * 1.5, Vector3.ONE, 0.03)
+	Sfx.play_at("head_burst", at, 9.0)
+	Sfx.play_at("flesh_hit", at, 6.0)
 
 
 func attack_started(z: Zombie) -> void:

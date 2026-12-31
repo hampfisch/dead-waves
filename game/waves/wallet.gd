@@ -2,6 +2,8 @@ class_name Wallet
 extends RefCounted
 ## The money in one run. Pure rules, no scene access.
 
+signal paid(amount: int, why: String)  ## hit, kill, head or turret
+
 var money := 0
 var earned := 0
 var spins := 0  ## bought in this run
@@ -21,10 +23,17 @@ func reset() -> void:
 
 func hit(killed: bool, head := false) -> void:
 	var pay := int(_cfg.get_value("earn", "hit")) + (int(_cfg.get_value("earn", "kill")) if killed else 0)
+	head = head and killed  # a head hit it survives is a hit like any other (user, 29 Dec 2026)
 	if head:
 		pay = _cfg.get_value("earn", "headshot")
+	earn(pay, "head" if head else ("kill" if killed else "hit"))
+
+
+## Money for something other than your own shots.
+func earn(pay: int, why := "kill") -> void:
 	money += pay
 	earned += pay
+	paid.emit(pay, why)
 
 
 func spin_price() -> int:

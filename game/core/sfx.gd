@@ -3,6 +3,7 @@ extends Node
 ## file in assets/sounds; files ending in _1, _2... are picked at random.
 
 const DIR := "res://assets/sounds/"
+const DRY := ["hit_marker", "hit_marker_head", "coin", "jackpot", "buy", "denied", "max_ammo", "firecrackers", "wave_slam", "breath_in", "breath_out"]
 const SPEED_OF_SOUND := 343.0
 
 var _streams := {}
@@ -12,7 +13,10 @@ var _next_flat := 0
 var _next_spatial := 0
 var _delayed: Array[Dictionary] = []
 var _loop := AudioStreamPlayer.new()
+var _loops: Array[Node] = []
 var _quitting := false
+var _room := AudioEffectReverb.new()
+var _echo := 0.0
 var listener: Camera3D  ## the player's camera; also where 3D sounds are placed
 
 
@@ -29,7 +33,7 @@ func _ready() -> void:
 		var p := AudioStreamPlayer.new()
 		add_child(p)
 		_flat.append(p)
-	for i in 16:
+	for i in 24:
 		var p := AudioStreamPlayer3D.new()
 		p.unit_size = 14.0
 		p.max_distance = 900.0
@@ -37,9 +41,36 @@ func _ready() -> void:
 		add_child(p)
 		_spatial.append(p)
 	add_child(_loop)
+	# everything in the world goes through this bus, so walls can answer. Clicks and coins stay dry
+	AudioServer.add_bus()
+	AudioServer.set_bus_name(1, "World")
+	AudioServer.set_bus_send(1, "Master")
+	_room.room_size = 0.62
+	_room.damping = 0.45
+	_room.spread = 0.9
+	_room.predelay_msec = 28.0
+	_room.predelay_feedback = 0.28
+	_room.hipass = 0.12
+	_room.dry = 1.0
+	_room.wet = 0.0
+	AudioServer.add_bus_effect(1, _room)
+	AudioServer.set_bus_effect_enabled(1, 0, false)
+	for p in _spatial:
+		p.bus = "World"
 	var limiter := AudioEffectHardLimiter.new()  # many loud guns at once stay clean instead of distorting
 	limiter.ceiling_db = -0.5
 	AudioServer.add_bus_effect(0, limiter)
+
+
+## 0 out in the desert, 1 inside the bare concrete rooms.
+func set_echo(share: float) -> void:
+	if absf(share - _echo) < 0.01 and share != 0.0 and share != 1.0:
+		return
+	if share == _echo:
+		return
+	_echo = share
+	_room.wet = 0.30 * share
+	AudioServer.set_bus_effect_enabled(1, 0, share > 0.0)
 
 
 ## 3D players must live in the same 3D world as the camera.
@@ -49,7 +80,7 @@ func attach(camera: Camera3D, world: Node3D) -> void:
 		p.reparent(world, false)
 
 
-func play(key: String, volume_db := 0.0, vary := 0.0) -> void:
+func play(key: String, volume_db := 0.0, vary := 0.0, pitch := 1.0) -> void:
 	if _quitting:
 		return
 	for i in _flat.size():  # a silent one if there is any, so fast guns do not cut each other off
@@ -59,8 +90,9 @@ func play(key: String, volume_db := 0.0, vary := 0.0) -> void:
 	var p := _flat[_next_flat]
 	_next_flat = (_next_flat + 1) % _flat.size()
 	p.stream = _streams[key].pick_random()
+	p.bus = "Master" if key in DRY else "World"
 	p.volume_db = volume_db
-	p.pitch_scale = 1.0 + randf_range(-vary, vary)
+	p.pitch_scale = pitch * (1.0 + randf_range(-vary, vary))
 	p.play()
 
 
@@ -80,6 +112,32 @@ func loop(key: String, volume_db: float) -> void:
 	_loop.play()
 
 
+## A looping sound of its own, for the tank. The caller starts it and sets its loudness and pitch.
+func make_loop(key: String) -> AudioStreamPlayer:
+	var s: AudioStreamWAV = _streams[key][0]
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_end = int(s.get_length() * s.mix_rate)
+	var p := AudioStreamPlayer.new()
+	p.stream = s
+	add_child(p)
+	_loops.append(p)
+	return p
+
+
+## The same for a sound that has a place in the world. The caller adds it to a node.
+func make_loop_3d(key: String) -> AudioStreamPlayer3D:
+	var s: AudioStreamWAV = _streams[key][0]
+	s.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	s.loop_end = int(s.get_length() * s.mix_rate)
+	var p := AudioStreamPlayer3D.new()
+	p.stream = s
+	p.unit_size = 12.0
+	p.bus = "World"
+	p.max_distance = 500.0
+	_loops.append(p)
+	return p
+
+
 ## Silence everything and let the audio thread let go, then quit without leftovers.
 func quit_game(code := 0) -> void:
 	_quitting = true
@@ -89,6 +147,9 @@ func quit_game(code := 0) -> void:
 		p.stop()
 		p.stream = null
 	for p in _spatial:
+		p.stop()
+		p.stream = null
+	for p in _loops:
 		p.stop()
 		p.stream = null
 	_loop.stop()

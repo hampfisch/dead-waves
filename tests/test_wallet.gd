@@ -31,36 +31,45 @@ func test_box_is_fair() -> void:
 		var id := Wallet.draw(weights, PackedStringArray(["uzi"]), rng)
 		seen[id] = seen.get(id, 0) + 1
 	check(not seen.has("uzi"), "never the gun already carried")
+	check(seen.has("m9") and seen.has("spas12"), "the pistol and the shotgun are in it too")
 	check(seen.size() == weights.size() - 1, "every other gun comes up")
-	var left: float = weights.m40 + weights.m82 + weights.mg42 + weights.bar
+	var left := 0.0
+	for id: String in weights:
+		left += weights[id] if id != "uzi" else 0.0
 	check(absf(seen.m82 / 6000.0 - weights.m82 / left) < 0.02, "the rare one stays rare: %d of 6000" % seen.m82)
 
 
-func test_first_spin_comes_in_wave_two() -> void:
+func test_first_spin_comes_by_wave_four() -> void:
 	var plan := WavePlan.new(cfg("waves"))
 	var eco := cfg("economy")
 	var a_kill: float = eco.get_value("earn", "kill") + 1.5 * eco.get_value("earn", "hit")
-	var one := plan.size(1) * a_kill
-	var two := one + plan.size(2) * a_kill
-	check(one < eco.get_value("box", "price") and two > eco.get_value("box", "price"), "after wave 1 %.0f, after wave 2 %.0f" % [one, two])
+	var two := (plan.size(1) + plan.size(2)) * a_kill
+	var four := two + (plan.size(3) + plan.size(4)) * a_kill
+	check(two < eco.get_value("box", "price") and four > eco.get_value("box", "price"), "after wave 2 %.0f, after wave 4 %.0f" % [two, four])
 
 
-func test_each_spin_costs_more() -> void:
+func test_every_spin_costs_the_same() -> void:
 	var w := Wallet.new(cfg("economy"))
-	w.money = 1100
-	check(w.spin_price() == 500 and w.pay_spin() and w.spin_price() == 600, "500, then 600")
-	check(w.pay_spin() and w.money == 0 and w.spin_price() == 700, "both paid in full")
-	check(not w.pay_spin() and w.spin_price() == 700, "a spin you cannot afford does not raise the price")
-	w.spins = 90
-	check(w.spin_price() == 2000, "never above the highest price")
-	w.reset()
-	check(w.spin_price() == 500, "a new run starts cheap again")
+	w.money = 3000
+	check(w.spin_price() == 1500 and w.pay_spin() and w.spin_price() == 1500, "1500, then 1500")
+	check(w.pay_spin() and w.money == 0, "both paid in full")
+	check(not w.pay_spin(), "no spin without the money")
 
 
 func test_a_headshot_pays_a_hundred() -> void:
 	var w := Wallet.new(cfg("economy"))
 	w.hit(true, true)
 	check(w.money == 100, "a headshot pays 100 all in, have %d" % w.money)
+
+
+func test_a_head_hit_it_survives_pays_a_plain_hit() -> void:
+	var w := Wallet.new(cfg("economy"))
+	var why := []
+	w.paid.connect(func(_a: int, k: String) -> void: why.append(k))
+	w.hit(false, true)
+	check(w.money == 5, "a head hit that does not kill pays 5, have %d" % w.money)
+	w.hit(true, true)
+	check(w.money == 105 and why == ["hit", "head"], "the killing one then pays 100, have %d" % w.money)
 
 
 func test_box_with_three_guns_carried() -> void:

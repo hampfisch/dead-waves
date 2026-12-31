@@ -11,7 +11,7 @@ script = ExtResource("1")
 audio_listener_enable_3d = true
 handle_input_locally = false
 render_target_update_mode = 4
-scaling_3d_mode = 4
+use_taa = true
 use_debanding = true
 
 [node name="Picture" type="TextureRect" parent="."]
@@ -32,40 +32,16 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0.05, 0.045, 0.04, 1)
 
-[node name="Loading" type="VBoxContainer" parent="Layer"]
-anchors_preset = 8
-anchor_left = 0.5
-anchor_top = 0.5
-anchor_right = 0.5
-anchor_bottom = 0.5
-offset_left = -200.0
-offset_top = -40.0
-offset_right = 200.0
-offset_bottom = 40.0
-theme = ExtResource("2")
-theme_override_constants/separation = 14
-
-[node name="Text" type="Label" parent="Layer/Loading"]
-text = "Loading"
-horizontal_alignment = 1
-
-[node name="Bar" type="ProgressBar" parent="Layer/Loading"]
-custom_minimum_size = Vector2(400, 8)
-max_value = 1.0
-step = 0.001
-show_percentage = false
-
 [node name="Menu" type="VBoxContainer" parent="Layer"]
 visible = false
-anchors_preset = 8
+anchors_preset = 13
 anchor_left = 0.5
-anchor_top = 0.5
 anchor_right = 0.5
-anchor_bottom = 0.5
+anchor_bottom = 1.0
 offset_left = -210.0
-offset_top = -260.0
+offset_top = 20.0
 offset_right = 210.0
-offset_bottom = 260.0
+offset_bottom = -20.0
 alignment = 1
 theme = ExtResource("2")
-theme_override_constants/separation = 12
+theme_override_constants/separation = 10

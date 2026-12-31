@@ -71,7 +71,7 @@ func _amount(c: Node3D) -> int:
 
 
 func _label(c: Node3D) -> void:
-	(c.get_node("Label") as Label3D).text = "+%d   E" % _amount(c)
+	(c.get_node("Label") as Label3D).text = "+%d   %s" % [_amount(c), Controls.key("interact")]
 
 
 func _process(_delta: float) -> void:

@@ -5,11 +5,14 @@ func _new() -> Wounds:
 	return Wounds.new(cfg("zombies"), "shambler")
 
 
-func test_any_headshot_kills_and_bursts_the_head() -> void:
-	for gun: String in ["rifle", "pistol"]:
-		var w := _new()
-		var r := w.hit(Wounds.HEAD, cfg(gun).get_value("damage", "base"))
-		check(r.killed and w.dead and r.lost == Wounds.HEAD and not w.has(Wounds.HEAD), gun + " headshot")
+func test_a_head_takes_three_times_the_damage() -> void:
+	var w := _new()
+	var r := w.hit(Wounds.HEAD, 20.0)
+	near(w.health, 80.0, 0.01, "20 to the head costs 60")
+	check(not r.killed and r.lost == -1 and w.has(Wounds.HEAD), "and does not kill")
+	w.hit(Wounds.TORSO, 50.0)
+	r = w.hit(Wounds.HEAD, 20.0)
+	check(r.killed and w.dead and r.lost == Wounds.HEAD and not w.has(Wounds.HEAD), "the last bullet in the head is a headshot")
 
 
 func test_body_shots_take_two_rifle_rounds() -> void:

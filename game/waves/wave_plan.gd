@@ -14,25 +14,31 @@ func _v(section: String, key: String) -> Variant:
 
 
 func size(wave: int) -> int:
-	var n := wave - 1
-	return int(_v("size", "first_wave")) + floori(float(_v("size", "added_per_wave")) * n + float(_v("size", "growth")) * n * n)
+	return mini(roundi(float(_v("size", "first_wave")) * pow(float(_v("size", "growth")), wave - 1)), _v("size", "largest"))
+
+
+## How many come at once when the wave begins.
+func opening(wave: int) -> int:
+	return ceili(size(wave) * float(_v("size", "opening_share")))
+
+
+## Health of this wave's zombies, times what their type starts with.
+func toughness(wave: int) -> float:
+	return pow(float(_v("size", "health_growth")), maxi(wave, 1) - 1)
 
 
 ## Zombie types in this wave and how many of each: {"shambler": 9}. The first type fills what is left over.
 func mix(wave: int) -> Dictionary:
-	var open := []
-	var total := 0.0
-	for type in _cfg.get_section_keys("types"):
-		if wave >= _v("types", type)[0]:
-			open.append(type)
-			total += _v("types", type)[1]
+	var kinds := _cfg.get_section_keys("types")
 	var left := size(wave)
-	var out := {open[0]: 0}
-	for i in range(1, open.size()):
-		var n := maxi(1, roundi(size(wave) * float(_v("types", open[i])[1]) / total))
-		out[open[i]] = n
-		left -= n
-	out[open[0]] = left
+	var out := {kinds[0]: 0}
+	for i in range(1, kinds.size()):
+		var t: Array = _v("types", kinds[i])
+		if wave >= t[0]:
+			var n := maxi(1, roundi(size(wave) * minf(float(t[1]) + float(t[2]) * (wave - t[0]), t[3])))
+			out[kinds[i]] = n
+			left -= n
+	out[kinds[0]] = left
 	return out
 
 
@@ -41,20 +47,20 @@ func rounds_needed(wave: int) -> int:
 	var types := mix(wave)
 	var n := 0.0
 	for type: String in types:
-		n += types[type] * float(_v("types", type)[3])
+		n += types[type] * float(_v("types", type)[5])
 	return ceili(n)
 
 
 ## The wave cut into groups that arrive together: [["shambler", 3], ...].
 func groups(wave: int, rng: RandomNumberGenerator) -> Array:
 	var range_: Array = _v("timing", "group_size")
-	var more := float(_v("timing", "group_growth")) * (wave - 1)
+	var more := minf(pow(float(_v("timing", "group_growth")), wave - 1), _v("timing", "most_group_growth"))
 	var out := []
 	var types := mix(wave)
 	for type: String in types:
 		var left: int = types[type]
 		while left > 0:
-			var n := mini(mini(left, rng.randi_range(int(range_[0] + more), int(range_[1] + more))), int(_v("types", type)[2]))
+			var n := mini(mini(left, rng.randi_range(int(range_[0] * more), int(range_[1] * more))), int(_v("types", type)[4] * more))
 			out.append([type, n])
 			left -= n
 	for i in range(out.size() - 1, 0, -1):  # shuffled with our own generator, so tests can repeat it
@@ -65,8 +71,15 @@ func groups(wave: int, rng: RandomNumberGenerator) -> Array:
 	return out
 
 
-func gap(wave: int) -> float:
-	return maxf(_v("timing", "shortest_gap"), float(_v("timing", "seconds_between_groups")) - float(_v("timing", "quicker_per_wave")) * (wave - 1))
+func release_within(wave: int) -> float:
+	return _v("timing", "release_within_early" if wave <= int(_v("timing", "early_waves")) else "release_within")
+
+
+## After the rush the rest trickle in, evenly until the time is up: [how many now, seconds until the next].
+func trickle(left: int, seconds_left: float) -> Array:
+	var few: int = _v("timing", "fewest_together")
+	var lots := clampi(ceili(float(left) / few), 1, maxi(1, floori(seconds_left / float(_v("timing", "seconds_between_arrivals")))))
+	return [mini(left, maxi(few, ceili(float(left) / lots))), maxf(seconds_left, 0.0) / lots]
 
 
 ## Sides open in this wave: [[compass direction, width], ...] in degrees.

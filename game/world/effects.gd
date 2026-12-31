@@ -3,12 +3,14 @@ extends Node3D
 ## Pooled impacts, muzzle blast, bullet marks and blowing dust. Everything is created once at startup.
 
 const MARKS := 48
+const WARM := Color(1.0, 0.70, 0.36)
 
 var wind: Wind
 var _sand: Array[GPUParticles3D] = []
 var _sparks: Array[GPUParticles3D] = []
 var _muzzle: GPUParticles3D
-var _flash: OmniLight3D
+var _flash: OmniLight3D  ## one, for the player's own gun
+var _flare := 0.0
 var _next_sand := 0
 var _next_spark := 0
 var _marks: Array[MeshInstance3D] = []
@@ -51,6 +53,8 @@ func setup(w: Wind) -> void:
 		m.position = Vector3(0, -200, 0)
 		add_child(m)
 		_marks.append(m)
+	_flash = flash_light(Data.player.get_value("muzzle_flash", "reach"))
+	add_child(_flash)
 	_air = _cloud(70, 5.0, Vector3(26, 3.0, 26), Vector2(0.012, 0.03), 0.6, 0.0)
 	_drift = _cloud(34, 6.0, Vector3(70, 0.5, 70), Vector2(6, 15), 0.055, 16.0)
 
@@ -74,23 +78,40 @@ func mark(position: Vector3, normal: Vector3, parent: Node3D) -> void:
 	m.global_transform = Transform3D(Basis.looking_at(-normal, up), position + normal * 0.006)
 
 
-func muzzle_blast(at: Transform3D, size := 1.0) -> void:
+func muzzle_blast(at: Transform3D, size := 1.0, colour := WARM) -> void:
+	_flash.light_color = colour
 	_muzzle.scale = Vector3.ONE * size
 	_fire_burst(_muzzle, at.origin, -at.basis.z)
+	_flash.global_position = at.origin - at.basis.z * 0.35 + Vector3.UP * 0.1
+	_flare = maxf(_flare, randf_range(0.8, 1.0) * clampf(size, 0.55, 1.7))
 
 
 func _fire_burst(p: GPUParticles3D, at: Vector3, dir: Vector3) -> void:
 	var up := Vector3.RIGHT if absf(dir.x) < 0.9 else Vector3.UP
 	var sc := p.scale
-	p.global_transform = Transform3D(Basis(up.cross(dir).normalized(), dir, up.cross(dir).cross(dir).normalized() * -1.0).orthonormalized(), at)
+	p.global_transform = Transform3D(Basis(up.cross(dir).normalized(), dir, up.cross(dir).cross(dir).normalized()).orthonormalized(), at)
 	p.scale = sc
 	p.restart()
 	p.emitting = true
 
 
-func _process(_delta: float) -> void:
+## The short warm light of a gun going off.
+static func flash_light(reach: float) -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = WARM
+	l.omni_range = reach
+	l.omni_attenuation = 1.2
+	l.light_specular = 0.4
+	l.visible = false
+	return l
+
+
+func _process(delta: float) -> void:
 	if not wind:
 		return
+	_flash.visible = _flare > 0.0
+	_flash.light_energy = float(Data.player.get_value("muzzle_flash", "light")) * _flare
+	_flare = maxf(0.0, _flare - delta * 15.0)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		var c := cam.global_position

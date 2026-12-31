@@ -17,6 +17,12 @@ func _init(cfg: ConfigFile) -> void:
 	value = maximum
 
 
+## A perk: more health, and all of it at once.
+func grow(factor: float) -> void:
+	maximum *= factor
+	value = maximum
+
+
 func is_dead() -> bool:
 	return value <= 0.0
 

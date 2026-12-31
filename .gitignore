@@ -3,3 +3,4 @@ build/
 assets_src/
 .DS_Store
 tools/__pycache__/
+docs/private/

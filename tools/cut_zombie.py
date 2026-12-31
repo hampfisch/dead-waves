@@ -30,9 +30,9 @@ def cut(obj, rig, bones):
             if nb and nb.count(part[f]) <= len(nb) // 3: part[f] = max(set(nb), key=nb.count)
     for f in bm.faces: f[ids] = part[f]
     seams = [e for e in bm.edges if len(e.link_faces) == 2 and e.link_faces[0][ids] != e.link_faces[1][ids]]
-    bmesh.ops.split_edges(bm, edges=seams)
+    opened = bmesh.ops.split_edges(bm, edges=seams)["edges"]  # hems, collars and hair cards are open too: cap only the cuts
     col = bm.verts.layers.float_color.get("Col"); caps = 0
-    todo = {e for e in bm.edges if len(e.link_faces) == 1}
+    todo = {e for e in opened if e.is_valid and len(e.link_faces) == 1}
     while todo:
         e = todo.pop(); loop = [e.verts[0], e.verts[1]]
         while True:
