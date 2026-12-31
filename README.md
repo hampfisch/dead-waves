@@ -24,7 +24,8 @@ and spend it on guns, turrets, perks and a way up the building beside the highwa
 You need a Mac with Apple Silicon and Godot 4.7.2 (the standard version, not .NET).
 
 1. Clone this repository. It is several hundred megabytes.
-2. Open `project.godot` in Godot. The first import takes a few minutes.
+2. Open `project.godot` in Godot. The first import takes about five minutes and shows a few font errors.
+   They are harmless: close and reopen the project once if the lettering looks plain.
 3. Press play. The very first start prepares the graphics and can freeze for a minute or two. That happens once.
 
 Only macOS has been tested. The target is 60 fps on a base M1 MacBook Air, but it has not yet been measured on one.
