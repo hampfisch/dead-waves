@@ -36,16 +36,16 @@ func walk_length(from: Vector3, home: Building, house: Building, local: Vector2,
 
 
 ## Corners to walk through from one place to another. Runs on another core.
-func route(paths: Paths, from: Vector3, to: Vector3) -> PackedVector2Array:
+func route(paths: Paths, from: Vector3, to: Vector3, who := -1) -> PackedVector2Array:
 	var a := at(from.x, from.z)
 	var b := at(to.x, to.z)
 	if a == null and b == null:
 		return paths.find(Vector2(from.x, from.z), Vector2(to.x, to.z))
 	if a == null or b == null or a == b:
-		return (b if b else a).route(paths, from, to)
+		return (b if b else a).route(paths, from, to, who)
 	var door := b.way_in(from, to)  # out of one building, then into the other
 	var step := Vector3(door.x, b._at.y, door.y)
-	var out := a.route(paths, from, step)
+	var out := a.route(paths, from, step, who)
 	if out.is_empty() or out[-1].distance_to(door) < 3.0:
-		out.append_array(b.route(paths, step, to))
+		out.append_array(b.route(paths, step, to, who))
 	return out

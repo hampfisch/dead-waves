@@ -194,7 +194,10 @@ func _free_stuck(delta: float) -> void:
 			w.moved = false
 			_note(w, z, at, player, gap)
 			continue
-		if z.harmed or z.state == Zombie.BOARD:  # doing damage, or busy climbing the tank and opening its hatch
+		if z.queuing:  # its turn on the ladder comes; `lost` still counts
+			z.queuing = false
+			w.still = 0.0
+		if z.harmed or z.state >= Zombie.BOARD:  # doing damage, or busy climbing the tank and opening its hatch, or on a ladder
 			z.harmed = false
 			w.still = 0.0
 			w.lost = 0.0

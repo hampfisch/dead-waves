@@ -254,17 +254,23 @@ for s_ in (1, -1):
     f = (east if s_ > 0 else west)(s_ * (TW + .03)); line = [(bz + .24, 0), (fz - .004, 0), (fz - .004, 9.25), (j_ - .02, 9.25), (j_ - .02, 11.9), (bz + .24, 11.9)]
     for q in (VIS[0], COL): plate(q, line, [], f, .10, (PLASTER, RAW, RAW))
 # ---- the tower
-p = VIS[3]; y0, y1 = 9.31, 4 * H; SHOP = 3 * H
+p = VIS[3]; y0, y1 = 9.31, 4 * H; SHOP = 3 * H; DZ = 9.75
 def tower_side(k):
     return [(front(CZ + TW), 0.), (east(TW), CZ), (back(CZ - TW), 0.), (west(-TW), CZ)][k]
 for k in range(4):
     f, m = tower_side(k); L = TW if k % 2 == 0 else TW - TT
     ws = [(arch(m, SHOP + .95, .62, SHOP + 3.55), ""), (rect(m - 1.18, SHOP + .95, .34, SHOP + 2.75), ""), (rect(m + 1.18, SHOP + .95, .34, SHOP + 2.75), "")]
     if k == 1: ws = ws[:2]
-    wall(p, f, m - L, m + L, y0, y1 - .012, ws, [], [[torn(2.35, 12.55, .55, 14.0)], [torn(m + 1.75, SHOP + .8, 1.0, SHOP + 3.4)], [torn(-1.4, 15.0 - .1, .01, 15.0)] if False else [], [torn(m - .6, 12.7, .7, 14.0)]][k], thick=TT, kinds=(SIDING, PLASTER, RAW))
+    if k % 2:  # in two pieces, so that the upper one can have a doorway onto the landing of the iron stair outside
+        if k == 3: ws = ws[:2] if DZ > m else ws
+        wall(p, f, m - L, m + L, y0, SHOP, [], [], [torn(m - .6, 12.7, .7, 14.0)] if k == 3 else [], thick=TT, kinds=(SIDING, PLASTER, RAW))
+        wall(p, f, m - L, m + L, SHOP, y1 - .012, ws, [rect(DZ, SHOP, .66, SHOP + 2.35)] if k == 3 else [], [torn(DZ, SHOP, .86, SHOP + 2.9)] if k == 1 else [], thick=TT, kinds=(SIDING, PLASTER, RAW))
+    else: wall(p, f, m - L, m + L, y0, y1 - .012, ws, [], [torn(2.35, 12.55, .55, 14.0)] if k == 0 else [], thick=TT, kinds=(SIDING, PLASTER, RAW))
     for s in (-1, 1):
         u = m + s * (TW + .05); slab(p, f, (min(u, u - s * .55), 11.0 if k != 2 else 10.5, -.05), (max(u, u - s * .55), y1 - .6, .02), TRIM); slab(p, f, (m + min(s * .72, s * 1.66), SHOP + 2.88, -.14), (m + max(s * .72, s * 1.66), SHOP + 3.04, .02), TRIM)
-    cornice(p, f, m - TW, m + TW, y1, dent=False, out=.40, damage=.10); box_ = (m - TW, SHOP, .02), (m + TW, SHOP + 4, .05); slab(RAIL, f, *box_, RAW)
+    cornice(p, f, m - TW, m + TW, y1, dent=False, out=.40, damage=.10); box_ = (m - TW, SHOP, .02), (m + TW, SHOP + 4, .05); 
+    if k % 2: slab(RAIL, f, (m - TW, SHOP, .02), (DZ - .62, SHOP + 4, .05), RAW); slab(RAIL, f, (DZ + .62, SHOP, .02), (m + TW, SHOP + 4, .05), RAW)
+    else: slab(RAIL, f, *box_, RAW)
     # the balustrade
     g = lambda u, v, w, f=f: f(u, v + y1, w - .02); gone = {0: (1.5, 2.9), 1: (CZ - 2.6, CZ - 1.7)}.get(k, (9, 9)); pb = VIS[4]
     for u in (m - TW + .16, m, m + TW - .16): slab(pb, g, (u - .15, 0, .0), (u + .15, 1.10, .30), TRIM, True); slab(pb, g, (u - .19, 1.10, -.04), (u + .19, 1.17, .34), TRIM)
@@ -277,7 +283,31 @@ for k in range(4):
     slab(RAIL, g, (m - TW, 0, .02), (m + TW, 1.25, .08), RAW)
 i = TW - TT
 for k in (2, 3, 4):
+    if k == 3: SOLID[k] += [[-TW - .2, CZ + i, TW + .2, CZ + TW + .2], [-TW - .2, CZ - TW - .2, TW + .2, CZ - i]] + [[min(s * i, s * (TW + .2)), a, max(s * i, s * (TW + .2)), b] for s in (-1, 1) for a, b in ((CZ - TW, DZ - .66), (DZ + .66, CZ + TW))]; continue
     d = i if k < 4 else TW - .3; SOLID[k] += [[-TW - .2, CZ + d, TW + .2, CZ + TW + .2], [-TW - .2, CZ - TW - .2, TW + .2, CZ - d], [d, CZ - TW, TW + .2, CZ + TW], [-TW - .2, CZ - TW, -d, CZ + TW]]
+# ---- iron ladders up both long walls, and an iron stair from the roof into the tower (user, 31 Dec 2026: so zombies can follow by the roof)
+LZ = 3.; ROOF_Y = EAVE + .10; STAIR = ((5.2, 12.0), (9.0, SHOP))
+def ladders():  # a function, so that its names touch nothing else here
+    q_ = VIS[2]
+    for s in (-1, 1):
+        x0 = X + .74
+        for d in (-1, 1):
+            rod(q_, [(s * x0, -.05, LZ + d * .25), (s * x0, ROOF_Y - .15, LZ + d * .25), (s * x0, ROOF_Y + .15, LZ + d * .36), (s * x0, ROOF_Y + 1.0, LZ + d * .36), (s * (x0 - .12), ROOF_Y + 1.14, LZ + d * .36), (s * (x0 - .75), ROOF_Y + 1.14, LZ + d * .36), (s * (x0 - .87), ROOF_Y + 1.02, LZ + d * .36), (s * (x0 - .87), ROOF_Y + .2, LZ + d * .36)], .026, IRON, 6)
+            for y in (.9, 3.3, 5.7, 8.1): rod(q_, [(s * x0, y, LZ + d * .25), (s * (X - .02), y - .05, LZ + d * .25)], .017, IRON, 4)
+        for i_ in range(1, 33): rod(q_, [(s * x0, i_ * .3, LZ - .25), (s * (x0 + (.03 if i_ in (9, 22) else 0)), i_ * .3 - (.05 if i_ in (9, 22) else 0), LZ), (s * x0, i_ * .3, LZ + .25)], .015, IRON, 5)
+        (za, ya), (zb, yb) = STAIR; at = lambda x, t, dy=0.: (s * x, ya + (yb - ya) * t + dy, za + (zb - za) * t)
+        for x in (3.86, 4.96): beam(q_, at(x, 0, -.14), at(x, 1, -.14), .05, .20, IRON)
+        for i_ in range(1, 13): t = (i_ - .5) / 12; c = at(4.41, t, .02); box(q_, (c[0] - .55, c[1] - .035, c[2] - .15), (c[0] + .55, c[1], c[2] + .15), IRON)
+        box(q_, (s * 4.37 - .63, SHOP - .06, zb), (s * 4.37 + .63, SHOP - .012, zb + 1.45), IRON)
+        for z in (zb + .15, zb + 1.35): rod(q_, [(s * 4.95, SHOP - .06, z), (s * 3.76, SHOP - 1.15, z)], .03, IRON, 5)
+        for h in (.52, 1.0): rod(q_, [at(4.97, 0, h), at(4.97, 1, h), (s * 4.97, SHOP + h, zb + 1.42), (s * 3.8, SHOP + h, zb + 1.42)], .022, IRON, 5)
+        for a, b in [(at(4.97, t, -.1), at(4.97, t, 1.0)) for t in (.02, .34, .67)] + [((s * 4.97, SHOP - .05, z), (s * 4.97, SHOP + 1.0, z)) for z in (zb + .05, zb + 1.42)]: rod(q_, [a, b], .02, IRON, 5)
+        line = [(za, ya - .12), (za, ya), (zb, SHOP), (zb + 1.45, SHOP), (zb + 1.45, SHOP - .12), (zb, SHOP - .12)]; n = 6  # ramp and landing in one piece: at a seam the feet catch
+        solid(METAL, [(x, y, z) for x in sorted((s * 3.64, s * 5.0)) for z, y in line], [(0, 1, 2, 5), (5, 2, 3, 4), (6, 11, 8, 7), (11, 10, 9, 8)] + [(j, (j + 1) % n, (j + 1) % n + n, j + n) for j in range(n)], [IRON] * 10)
+        solid(RAIL, [(x, y + d, z) for x in sorted((s * 5.0, s * 5.04)) for y, z in ((ya, za), (yb, zb)) for d in (-.3, 1.3)], [(0, 1, 3, 2), (4, 6, 7, 5), (0, 4, 5, 1), (2, 3, 7, 6), (0, 2, 6, 4), (1, 5, 7, 3)], [RAW] * 6)
+        lo, hi = sorted((s * 5.0, s * 5.04)); box(RAIL, (lo, SHOP - .1, zb), (hi, SHOP + 1.3, zb + 1.5), RAW); lo, hi = sorted((s * 3.72, s * 5.04)); box(RAIL, (lo, SHOP - .1, zb + 1.45), (hi, SHOP + 1.3, zb + 1.49), RAW)
+        lo, hi = sorted((s * TW, s * 6.8)); box(RAIL, (lo, 10.4, FRONT + .40), (hi, 14.6, FRONT + .45), RAW)  # nobody steps down onto the porch roof: zombies could not follow
+ladders()
 # ---- the open belfry and the lantern: eight sides
 p = VIS[4]; TAN = math.tan(math.pi / 8)
 def side8(i, d):
@@ -522,5 +552,8 @@ r2 = lambda rs: [[round(float(v), 2) for v in r] for r in rs]; room = [[-i_, -Z 
 loft = [[-i_, EDGE, i_, j_], [-p_, j_, p_, Z - T]]
 json.dump({"model": "church", "shader": "church", "at": AT, "yaw": YAW, "half": [X, Z], "reach": [14., 17.], "storey": H, "wall": T, "wells": [[0., round(WZ, 3), 1]], "well_half": W, "flight": D, "stairs": [0] * (LEVELS - 1),
     "floors": [[[-X, -Z, X, Z]], r2(loft), r2(tower), r2(tower), r2(tower)], "storeys": [r2(room), r2(room), r2(tower), r2(tower)], "walls": [r2(s) for s in SOLID],
+    "ladders": [{"foot": [s * (X + 1.14), LZ], "top": [s * (X - .1), LZ], "out": [s * (X + 2.9), LZ], "height": round(ROOF_Y, 2)} for s in (-1, 1)],
+    "roof": {"rect": [-X - .5, -Z - .5, X + .5, FRONT + .4], "half": X + .5, "eave": round(ROOF_Y, 2), "pitch": PITCH, "holes": [[round(float(v), 2) for v in (min(a, b), h[0] - h[2] * 1.12, max(a, b), h[0] + h[2] * 1.12)] for s_, hs_ in ((1, HOLE), (-1, [(1.2, 6.4, 1.5, 1.2), (-10.2, 5.2, .8, .8)])) for h in hs_ for a, b in [(s_ * (h[1] - h[3] * 1.15) / S, s_ * (h[1] + h[3] * 1.15) / S)]], "solid": [[-TW, CZ - TW, TW, FRONT + .5], [6.5, -9.1, 7.5, -8.1]]},
+    "climbs": [{"side": s, "x": [TW, 5.0], "from": list(STAIR[0]), "to": list(STAIR[1]), "end": STAIR[1][0] + 1.45, "door": DZ, "level": 3} for s in (-1, 1)],
     "ways_in": [[0, 14.6, 0, 12.0], [3.6, 14.6, 3.6, 12.0], [-3.6, 14.6, -3.6, 12.0], [-8.1, 12.6, -8.1, 9.4], [11.6, -3, 8.6, -3], [-11.6, -7, -8.6, -7], [6.4, -14.6, 6.4, -11.6]]}, open(f"{ROOT}/world/building/church.json", "w"))
 print("CHURCH done")

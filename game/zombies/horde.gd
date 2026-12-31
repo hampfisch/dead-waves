@@ -309,6 +309,9 @@ func _process(delta: float) -> void:
 		if z.state == Zombie.BOARD:
 			z.climb_in(delta, interval)
 			continue
+		if z.state == Zombie.LADDER:
+			z.climb_ladder(delta, interval, target)
+			continue
 		if turrets and z.alive() and ((i + _tick) % 8 == 0 or (z.quarry and not z.quarry.up)):
 			_choose(z, target)
 		if not think and d > 25.0 and not buildings.at(p.x, p.z) \
@@ -372,6 +375,10 @@ func _find_ways() -> void:
 				z.path = _ways[i]
 				z.measure()
 	buildings.settle()
+	if _tick % 32 == 0:
+		for b in buildings.all:
+			if b.up_top:
+				b.up_top.count(_live)
 	_asked.clear()
 	_asked_life.clear()
 	var from := PackedVector3Array()
@@ -379,7 +386,7 @@ func _find_ways() -> void:
 	for z in _live:  # first those who have just changed their mind and know no way yet
 		if _asked.size() >= 3:
 			break
-		if z.path.is_empty() and z.alive() and z.state != Zombie.BOARD:
+		if z.path.is_empty() and z.alive() and z.state < Zombie.BOARD:
 			_asked.append(z)
 			_asked_life.append(z.life)
 			from.append(z.global_position)
@@ -387,20 +394,24 @@ func _find_ways() -> void:
 	for n in mini(4 - _asked.size(), _live.size()):
 		_turn = (_turn + 1) % _live.size()
 		var z := _live[_turn]
-		if z.alive() and z not in _asked:
+		if z.alive() and z.state < Zombie.BOARD and z not in _asked:
 			_asked.append(z)
 			_asked_life.append(z.life)
 			from.append(z.global_position)
 			_goals.append(z.quarry.node.position if z.quarry else _game.player.global_position)
 	if from:
 		_ways.resize(from.size())
-		_search = WorkerThreadPool.add_task(_search_ways.bind(from, _goals), true)
+		var who := PackedInt32Array()  # crawlers take no ladder, and whoever queues for one stays there
+		for z in _asked:
+			var house := buildings.at(z.global_position.x, z.global_position.z)
+			who.append(RoofWay.CRAWLER if z.wounds.crawling else house.up_top.queue_of(z) if house and house.up_top else -1)
+		_search = WorkerThreadPool.add_task(_search_ways.bind(from, _goals, who), true)
 
 
-func _search_ways(from: PackedVector3Array, goals: PackedVector3Array) -> void:
+func _search_ways(from: PackedVector3Array, goals: PackedVector3Array, who: PackedInt32Array) -> void:
 	for i in from.size():
 		var to := goals[i]
-		_ways[i] = buildings.route(paths, from[i], to)
+		_ways[i] = buildings.route(paths, from[i], to, who[i])
 
 
 func _exit_tree() -> void:
@@ -419,7 +430,7 @@ func _spread_out() -> void:
 	push.resize(n)
 	for i in n:
 		var z := _live[i]
-		if z.alive() and z.state != Zombie.BOARD:
+		if z.alive() and z.state < Zombie.BOARD:
 			row.append(Vector3(z.global_position.x, z.global_position.z, i))
 	row.sort()
 	for a in row.size():

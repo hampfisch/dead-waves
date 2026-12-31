@@ -28,6 +28,13 @@ var _to := Vector3.ZERO
 var _bob := 0.0
 var _step := 0.0
 var _landing := 0.0
+var _way: RoofWay  ## the ladders of the building it is climbing at, or null
+var _house: Building
+var _on := 0  ## which of them
+var _over := 0.0  ## 0 on the rungs, 1 on the roof
+var _getting_off := 0  ## 1 onto the roof, -1 back onto the ladder
+var _sense := 0.0  ## what W means until it is let go: up when looking at the wall, down when looking out
+var _grip_t := 0.0  ## seconds before it takes hold again after letting go
 var _fall := 0.0
 var _peak := -1e9  ## highest point since the feet left the ground
 var _flinch := Vector2.ZERO
@@ -56,6 +63,7 @@ func place(at: Vector3, facing: float) -> void:
 	_from = at + Vector3.UP * (_height - _v("body", "eye_below_top"))
 	_to = _from
 	_peak = at.y
+	_way = null
 	yaw = facing
 	pitch = 0.0
 	camera.global_transform = Transform3D(Basis.from_euler(Vector3(0, yaw, 0)), _from)  # the eye arrives with the body, not a frame later
@@ -74,6 +82,7 @@ func revive() -> void:
 ## Climbs into a tank, or out of it with null.
 func board(tank: Tank) -> void:
 	vehicle = tank
+	_way = null
 	_shape.disabled = tank != null
 	stance = Stance.STAND
 	aiming = false
@@ -145,6 +154,12 @@ func _physics_process(delta: float) -> void:
 	var wish := Vector2.ZERO
 	if controls_on:
 		wish = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
+	_grip_t -= delta
+	if not _way and wish.y < -0.3 and _grip_t <= 0.0:
+		_take_ladder()
+	if _way:
+		_climb(wish.y, delta)
+		return
 	var pace := _v("speed", ["walk", "crouch", "prone"][stance])
 	if is_sprinting():
 		pace = _v("speed", "sprint")
@@ -197,6 +212,104 @@ func _physics_process(delta: float) -> void:
 		if _step > stride:
 			_step = 0.0
 			Sfx.play(ground.call(global_position), _v("footsteps", ["stand", "crouch", "prone"][stance]) + (_v("footsteps", "sprint_extra") if is_sprinting() else 0.0), 0.12)
+	_from = _to
+	_to = global_position + Vector3.UP * (_height - _v("body", "eye_below_top"))
+
+
+# ---------------------------------------------------------------- ladders: walk into one and keep going
+
+func climbing() -> bool:
+	return _way != null
+
+
+func ladder() -> RoofWay.Ladder:
+	return _way.ladders[_on]
+
+
+func ladder_house() -> Building:
+	return _house
+
+
+func ladder_over() -> float:
+	return _over
+
+
+func eye_height() -> float:
+	return _height - _v("body", "eye_below_top")
+
+
+## No shooting while running or on a ladder (user, 31 Dec 2026).
+func may_shoot() -> bool:
+	return not climbing() and not is_sprinting()
+
+
+func _take_ladder() -> void:
+	if hands_full:  # no hand free for the rungs
+		return
+	var b := Ground.buildings.at(global_position.x, global_position.z) if Ground.buildings else null
+	if not b or not b.up_top:
+		return
+	var p := b.to_local(global_position)
+	var l := b.up_top.ladder_near(p)
+	if l < 0:
+		return
+	var d := b.up_top.ladders[l]
+	var ahead := (b.basis.inverse() * (Basis(Vector3.UP, yaw) * Vector3.FORWARD)).x * d.inward  # 1 = looking at the wall
+	var above := p.y >= d.height - 0.3
+	if ahead > -0.5 if above else ahead < 0.5:
+		return
+	_way = b.up_top
+	_house = b
+	_on = l
+	_over = 1.0 if above else 0.0
+	_getting_off = -1 if above else 0
+	_sense = -1.0 if above else 1.0
+	stance = Stance.STAND
+
+
+func _climb(wish: float, delta: float) -> void:
+	var d := _way.ladders[_on]
+	var p := _house.to_local(global_position)
+	velocity = Vector3.ZERO
+	speed_share = 0.0
+	_fall = 0.0
+	_landing = 0.0
+	if _getting_off:
+		_over = clampf(_over + _getting_off * delta / _v("ladder", "over_seconds"), 0.0, 1.0)
+		p = Vector3(lerpf(d.foot.x, d.top.x, _over), lerpf(d.height, _way.height(d.top) + 0.03, smoothstep(0.2, 1.0, _over)), d.foot.y)
+		if _over >= 1.0 and _getting_off > 0:
+			_way = null
+			_grip_t = 0.4
+		elif _over <= 0.0:
+			_getting_off = 0
+	else:
+		if absf(wish) < 0.3:
+			_sense = 0.0
+		elif _sense == 0.0:
+			var ahead := (_house.basis.inverse() * (Basis(Vector3.UP, yaw) * Vector3.FORWARD)).x * d.inward
+			_sense = 1.0 if ahead > -0.2 else -1.0
+		var go := -wish * _sense * _v("ladder", "speed") * (_v("ladder", "sprint") if is_sprinting() else 1.0) * delta
+		var y := p.y + go
+		for z in d.line:  # nobody climbs through anybody
+			if z.state == Zombie.LADDER and absf(z.rung - p.y) < 1.5 and (z.rung > p.y) == (go > 0.0):
+				y = p.y
+		_step += absf(y - p.y)
+		if _step > 0.6:
+			_step = 0.0
+			Sfx.play("step_floor", _v("footsteps", "stand"), 0.12, 1.35)
+		p = Vector3(lerpf(p.x, d.foot.x, 1.0 - exp(-delta * 14.0)), y, lerpf(p.z, d.foot.y, 1.0 - exp(-delta * 14.0)))
+		if y >= d.height and go > 0.0:
+			_getting_off = 1
+		elif y <= 0.02 and go < 0.0:
+			p.y = 0.05
+			_way = null
+			_grip_t = 0.4
+		if controls_on and Input.is_action_just_pressed("jump"):
+			velocity = _house.basis * Vector3(-d.inward * 2.0, 0, 0)
+			_way = null
+			_grip_t = 0.7
+	global_position = _house.to_global(p)
+	_peak = global_position.y
 	_from = _to
 	_to = global_position + Vector3.UP * (_height - _v("body", "eye_below_top"))
 

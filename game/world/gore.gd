@@ -148,7 +148,7 @@ func _drop(from: Vector3, v: Vector3, radius: float, leaves_mark := false) -> vo
 	_drops.put(Transform3D(v, Vector3(now, l[0], radius), Vector3.ZERO, from))
 	if leaves_mark:
 		var slant := Vector2(v.x, v.z).length() / maxf(absf(v.y - G * l[0]), 0.5)
-		mark(l[1], Ground.up(l[1].x, l[1].z), v, randf_range(12.0, 24.0) * radius * (1.0 + minf(slant, 1.0)), SLANT if slant > 0.45 else SPLAT, 0.0, l[0])
+		mark(l[1], Ground.up(l[1].x, l[1].z, l[1].y + 0.1), v, randf_range(12.0, 24.0) * radius * (1.0 + minf(slant, 1.0)), SLANT if slant > 0.45 else SPLAT, 0.0, l[0])
 
 
 ## A splash of liquid. `amount`: 0.7 a pistol, 1.5 a rifle, 3 and more a cannon.
@@ -213,7 +213,7 @@ func mark(at: Vector3, normal: Vector3, along: Vector3, size: float, row: int, g
 ## Stain on the ground under or behind a hit. `grow` seconds makes a slowly spreading pool.
 func stain(at: Vector3, size: float, grow := 0.0, late := 0.0) -> void:
 	var p := Vector3(at.x, Ground.below(at.x, at.z, at.y + 0.2), at.z)
-	mark(p, Ground.up(at.x, at.z), _scatter(), size * (1.3 if grow > 0.0 else 1.5), POOL if grow > 0.0 else SPLAT, grow, late)
+	mark(p, Ground.up(at.x, at.z, p.y + 0.1), _scatter(), size * (1.3 if grow > 0.0 else 1.5), POOL if grow > 0.0 else SPLAT, grow, late)
 
 
 ## Small bits of flesh and bone.
@@ -224,7 +224,7 @@ func bits(at: Vector3, direction: Vector3, count: int, speed: float, spread := 0
 		var l := _landing(from, v)
 		_bits[randi() % _bits.size()].put(Transform3D(v, Vector3(now, l[0], randf_range(0.7, 1.7)), _scatter().normalized() * randf_range(4.0, 17.0), from + Vector3.UP * 0.012))
 		if i % 2 == 0:
-			mark(l[1], Ground.up(l[1].x, l[1].z), v, randf_range(0.14, 0.42), SLANT if speed > 4.0 else SPLAT, 0.0, l[0])
+			mark(l[1], Ground.up(l[1].x, l[1].z, l[1].y + 0.1), v, randf_range(0.14, 0.42), SLANT if speed > 4.0 else SPLAT, 0.0, l[0])
 
 
 func throw(mesh: Mesh, skin: Material, at: Transform3D, velocity: Vector3, tint: Vector3, radius := 0.06, wet := 1.0) -> void:

@@ -73,6 +73,9 @@ func run_from_command_line() -> bool:
 		if arg == "--turrettest":
 			_turret_test()
 			return true
+		if arg.begins_with("--laddertest"):
+			_ladder_test(arg.get_slice("=", 1) if "=" in arg else "", arg.get_slice("=", 2) if arg.count("=") > 1 else "all")
+			return true
 		if arg.begins_with("--churchshots="):
 			_church_shots(arg.get_slice("=", 1))
 			return true
@@ -1538,6 +1541,7 @@ func _church_shots(folder: String) -> void:
 			["10_altar", Vector3(1.6, 1.7, -7.6), Vector3(-0.2, 3.4, -12.5), 78.0], ["11_niche", Vector3(3.2, 1.8, -7.2), Vector3(5.6, 2.8, -9.7), 66.0], ["12_pews", Vector3(0.2, 1.5, -2.2), Vector3(6, 0.6, -4.2), 70.0], ["13_side", Vector3(-7.4, 1.7, 2.6), Vector3(-9, 3.6, -5), 80.0], ["14_sacristy", Vector3(8.4, 1.7, -8.8), Vector3(6.2, 1.5, -12.5), 78.0],
 			["15_hall", Vector3(5.0, 1.7, 12.0), Vector3(0.8, 1.5, 8.6), 80.0], ["16_hall_west", Vector3(-4.6, 1.7, 11.8), Vector3(-7, 1.6, 2), 80.0], ["17_stair_foot", Vector3(1.6, 1.7, 9.6), Vector3(1.6, 1.9, 5.0), 74.0], ["18_stair_turn", Vector3(1.6, 3.0, 4.6), Vector3(-2, 3.6, 4.6), 84.0], ["19_loft", Vector3(6.6, 6.5, 9.6), Vector3(-3, 6.6, 2.0), 82.0], ["20_loft_door", Vector3(1.4, 6.5, 12.0), Vector3(0.8, 6.3, 8), 78.0],
 			["21_attic", Vector3(-3.0, 11.3, 10.6), Vector3(2.6, 11.0, 8.4), 84.0], ["22_tower_room", Vector3(-3.0, 16.1, 10.6), Vector3(2.4, 15.9, 8.0), 86.0], ["23_belfry", Vector3(-3.1, 20.9, 10.6), Vector3(1.4, 20.6, 5.6), 84.0], ["24_belfry_back", Vector3(1.6, 20.9, 8.9), Vector3(0.2, 20.6, 3.0), 84.0], ["25_view", Vector3(0.0, 20.9, 9.6), Vector3(12, 12, 50), 72.0],
+			["32_ladder_east", Vector3(17.5, 1.8, 10.5), Vector3(9.6, 6.6, 3.0), 62.0], ["33_ladder_top", Vector3(6.6, 13.0, 2.2), Vector3(10.6, 10.0, 3.2), 72.0], ["34_iron_stair", Vector3(8.6, 13.2, 1.8), Vector3(4.2, 13.8, 8.2), 74.0], ["35_iron_stair_west", Vector3(-9.4, 12.2, 2.2), Vector3(-4.0, 13.8, 8.4), 70.0], ["36_landing", Vector3(1.2, 16.1, 10.4), Vector3(5.0, 15.4, 9.6), 74.0], ["37_ladder_west", Vector3(-19, 3, -3), Vector3(-8, 8.6, 5.0), 62.0], ["38_foot", Vector3(12.6, 1.7, 4.6), Vector3(10.6, 1.4, 2.9), 74.0], ["39_landing_west", Vector3(-0.5, 16.1, 10.2), Vector3(-5.0, 15.3, 9.6), 74.0],
 			["26_west", Vector3(-27, 2.5, 20), Vector3(-3, 7, 4), 58.0], ["27_boards", Vector3(8.4, 1.8, 14.5), Vector3(8.2, 2.2, 11), 60.0], ["28_window", Vector3(7.6, 1.8, 2.6), Vector3(9.8, 2.4, 1.0), 60.0], ["29_vault", Vector3(-3, 1.8, -5), Vector3(3.4, 11, -4.6), 84.0], ["30_loft_edge", Vector3(-1, 1.8, -4), Vector3(0.6, 5.4, 3), 70.0]]:
 		cam.global_position = b.to_global(v[1])
 		cam.look_at(b.to_global(v[2]))
@@ -1557,6 +1561,295 @@ func _church_shots(folder: String) -> void:
 
 
 ## Building 2: ways to and from every floor, the player walks up, zombies follow, turrets, and what it costs.
+## The church's ladders (user, 31 Dec 2026): routes over the roof, the player up and down with real keys, zombies after them, falls, a crowd.
+## `part`: hands, player, zombies, falls or crowd; all without one.
+func _ladder_test(folder: String, part: String) -> void:
+	var bad := [0]
+	var expect := func(ok: bool, what: String) -> void:
+		bad[0] += 0 if ok else 1
+		print("ok    " if ok else "FAIL  ", what)
+	await _begin_quiet()
+	var b := game.church
+	var up := b.up_top
+	var p := game.player
+	var h := game.horde
+	p.health.god = true
+	var local := func(at: Vector3) -> Vector3: return b.to_local(at)
+	var one := func(name_: String) -> bool: return part in ["all", name_]
+	if one.call("hands"):
+		await _ladder_hands(folder, expect)
+	var sum := 0
+	var began := Time.get_ticks_usec()
+	var searches := 0
+	for i in b.cols * b.rows:
+		var c := b._centre(i)
+		if b._solid[b.levels][i] or i % 11:
+			continue
+		sum += 1
+		var to := b.to_global(Vector3(c.x, up.height(c) + 0.05, c.y))
+		for crawls: bool in [false, true]:
+			for from: Vector3 in [game.spawn, b.to_global(Vector3(-12.5, 0, -6)), b.to_global(Vector3(0, 0.1, 2.6)), b.to_global(Vector3(0, 19.3, 9.8))]:
+				var way := game.buildings.route(h.paths, from, to, RoofWay.CRAWLER if crawls else -1)
+				var back := game.buildings.route(h.paths, to, from, RoofWay.CRAWLER if crawls else -1)
+				searches += 2
+				if way.is_empty() or way[-1].distance_to(Vector2(to.x, to.z)) > 0.9 or back.is_empty() or back[-1].distance_to(Vector2(from.x, from.z)) > 2.5:
+					expect.call(false, "a way from %s to the roof at %s and back, crawling %s" % [local.call(from).round(), c, crawls])
+				if crawls and (way.has(up.ladders[0].top_w) or way.has(up.ladders[1].top_w) or back.has(up.ladders[0].foot_w) or back.has(up.ladders[1].foot_w)):
+					expect.call(false, "a crawler sent to a ladder")
+	expect.call(sum > 60, "ways to and from %d places on the roof, %.2f ms each on the other core" % [sum, (Time.get_ticks_usec() - began) / 1000.0 / searches])
+	# the player, with real keys: up each ladder, into the tower, back out and down
+	for side: float in [1.0, -1.0] if one.call("player") else []:
+		p.place(b.to_global(Vector3(side * 12.6, 0.1, 3.0)), b.rotation.y + side * PI / 2)
+		await _wait(0.3)
+		_hold(KEY_W, true)
+		var t := 0.0
+		var held := false
+		while t < 9.0 and (p.climbing() or not held):
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			held = held or p.climbing()
+		_hold(KEY_W, false)
+		await _wait(0.4)
+		var at: Vector3 = local.call(p.global_position)
+		expect.call(held and absf(at.y - up.height(Vector2(at.x, at.z))) < 0.2, "up the ladder on side %d in %.1f s, now at %s" % [side, t, at.snappedf(0.1)])
+		if folder and side > 0.0:
+			await _save(folder, "top")
+		var ok := await _walk_to([b.to_global(Vector3(side * 4.4, 12, 4.5)), b.to_global(Vector3(side * 4.4, 14, 9.75)), b.to_global(Vector3(side * 2.5, 14.4, 9.75))])
+		at = local.call(p.global_position)
+		expect.call(ok and absf(at.y - 14.4) < 0.15, "over the roof and up the iron stair into the tower: %s" % at.snappedf(0.1))
+		ok = await _walk_to([b.to_global(Vector3(side * 4.4, 14, 9.75)), b.to_global(Vector3(side * 4.4, 12, 4.5)), b.to_global(Vector3(side * 9.0, 10, 3.0))])
+		p.yaw = b.rotation.y - side * PI / 2
+		_hold(KEY_W, true)
+		t = 0.0
+		held = false
+		while t < 9.0 and (p.climbing() or not held):
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			held = held or p.climbing()
+		_hold(KEY_W, false)
+		await _wait(0.3)
+		at = local.call(p.global_position)
+		expect.call(ok and held and at.y < 0.3 and absf(at.x) > 10.6, "and down again in %.1f s: %s" % [t, at.snappedf(0.1)])
+	p.place(b.to_global(Vector3(11.0, 5.0, 3.0)), b.rotation.y + PI / 2)
+	await _key(KEY_W, 0.2)
+	var hung := p.climbing()
+	await _wait(0.5)
+	var y0 := p.global_position.y
+	await _wait(0.5)
+	expect.call(hung and absf(p.global_position.y - y0) < 0.01, "lets go of the key: hangs still")
+	await _key(KEY_SPACE, 0.1)
+	await _wait(1.6)
+	expect.call(not p.climbing() and local.call(p.global_position).y < 0.5, "jumps off")
+	# zombies: up to the roof from both sides, no leaps on the way
+	h.frozen = false
+	for place: Array in [["the roof", Vector3(0.0, 14.0, -2.0), 16], ["the belfry", Vector3(0.6, 19.3, 9.8), 24], ["the ground again", Vector3(16, 0.1, 6), 0]] if one.call("zombies") else []:
+		p.place(b.to_global(place[1]), b.rotation.y)
+		for i in int(place[2]):
+			var side := 1.0 if i % 2 else -1.0
+			var at := b.to_global(Vector3(side * (16 + i * 0.6), 0, 4 + (i % 5) * 1.5))
+			h.spawn(Vector3(at.x, Ground.height(at.x, at.z), at.z), "runner" if i % 3 == 0 else "shambler")
+		var all := h.living()
+		var last := {}
+		var rode := {}
+		var arrived := 0
+		var leap := 0.0
+		var sunk := 0
+		var clock := 0.0
+		var seen := false
+		Engine.time_scale = 3.0
+		while clock < 60.0 and arrived < ceili(all.size() * 0.9):
+			await get_tree().process_frame
+			var dt := get_process_delta_time()
+			clock += dt
+			arrived = 0
+			for z in all:
+				if not z.alive():
+					continue
+				var q := z.global_position
+				if last.has(z):
+					var d: float = (last[z] as Vector3).distance_to(q)
+					if d > 0.65 + dt * 5.0:
+						leap = maxf(leap, d)
+						if d > 1.0:
+							print("      leap %.1f m from %s to %s, state %d" % [d, local.call(last[z]).snappedf(0.1), local.call(q).snappedf(0.1), z.state])
+				last[z] = q
+				if z.state == Zombie.LADDER:
+					rode[z] = true
+				arrived += 1 if q.distance_to(p.global_position) < 6.0 else 0
+				sunk += 1 if q.y < minf(Ground.height(q.x, q.z), b.position.y) - 0.6 else 0
+			if folder and not seen and rode.size() > 6 and place[0] == "the roof":
+				seen = true
+				await _ladder_picture(folder)
+				last.clear()
+		Engine.time_scale = 1.0
+		var alive := all.filter(func(z: Zombie) -> bool: return z.alive()).size()
+		expect.call(arrived >= ceili(all.size() * 0.75) and leap < 1.0 and sunk == 0, "%s: %d of %d there after %.0f s, %d by ladder, %d alive, longest leap %.2f m" % [place[0], arrived, all.size(), clock, rode.size(), alive, leap])
+		for z in all:
+			if z.alive() and z.global_position.distance_to(p.global_position) > 6.0:
+				print("      still at ", local.call(z.global_position).snappedf(0.1), " state ", z.state, " path ", z.path.size())
+	# hanging on the ladder is no safe place
+	h.clear_all()
+	p.place(b.to_global(Vector3(11.1, 5.0, 3.0)), b.rotation.y + PI / 2)
+	await _key(KEY_W, 0.1)
+	p.health.god = false
+	h.spawn(b.to_global(Vector3(14, 0, 3)), "shambler")
+	var t := 0.0
+	while t < 14.0 and p.health.share() == 1.0:
+		await _wait(0.2)
+		t += 0.2
+	expect.call(p.climbing() and p.health.share() < 1.0, "one climbs up below a player who hangs there and strikes after %.1f s" % t)
+	p.health.god = true
+	# shot on the ladder
+	for leg: bool in [false, true] if one.call("falls") else []:
+		h.clear_all()
+		p.place(b.to_global(Vector3(0, 14.0, 0)), 0.0)
+		var z := h.spawn(b.to_global(Vector3(12.5, 0, 3)), "shambler")
+		t = 0.0
+		while t < 20.0 and z.rung < 5.0:
+			await get_tree().process_frame
+			t += get_process_delta_time()
+		var how := z.rung
+		var trace := []
+		var push := b.basis * Vector3(-1, 0, 0)
+		if leg:
+			z.take_hit(Wounds.LEG_L, z.wounds.health * 0.6, z.part_position(Wounds.LEG_L), push)
+		else:
+			z.take_hit(Wounds.TORSO, 9999.0, z.part_position(Wounds.TORSO), push)
+		for i in 8:
+			await _wait(0.3)
+			trace.append([z.state, z._thrown, snappedf(z._air, 0.1), snappedf(z._stand - b.position.y, 0.1), snappedf(local.call(z._free).y, 0.1)])
+		var at: Vector3 = local.call(z.global_position)
+		if not leg:
+			print("      ", trace)
+		if leg:
+			expect.call(how >= 5.0 and z.alive() and z.wounds.crawling and at.y < 0.4, "a leg shot off at %.1f m: falls and crawls on, at %s" % [how, at.snappedf(0.1)])
+		else:
+			expect.call(how >= 5.0 and not z.alive() and at.y < 0.6 and at.x > 10.4, "shot dead at %.1f m: falls to %s" % [how, at.snappedf(0.1)])
+	# a big crowd: what it costs, and whether the queue is taken for being stuck
+	h.clear_all()
+	p.place(b.to_global(Vector3(0.0, 14.0, -2.0)), 0.0)
+	for i in 120 if one.call("crowd") else 0:
+		var a := randf() * TAU
+		var at := b.global_position + Vector3(cos(a), 0, sin(a)) * randf_range(24.0, 40.0)
+		h.spawn(Vector3(at.x, Ground.height(at.x, at.z), at.z), "runner" if i % 3 == 0 else "shambler")
+	var everyone := h.living()
+	var watch := game.waves
+	var cost := 0.0
+	var frames := 0
+	var died := 0
+	t = 0.0
+	var next := 1.0
+	Engine.time_scale = 2.0
+	while t < 40.0 and one.call("crowd"):
+		await get_tree().process_frame
+		t += get_process_delta_time()
+		cost += h.cost_ms
+		frames += 1
+		if t > next:
+			next += 1.0
+			watch._free_stuck(1.0)
+	Engine.time_scale = 1.0
+	died = everyone.filter(func(z: Zombie) -> bool: return not z.alive()).size()
+	var there := h.living().filter(func(z: Zombie) -> bool: return local.call(z.global_position).y > 9.0).size()
+	expect.call(not one.call("crowd") or there > 30 and died <= 6, "a crowd of %d: %d on the roof after 40 s, %d given up as stuck, %.1f ms a frame for the horde" % [everyone.size(), there, died, cost / maxi(frames, 1)])
+	print("LADDERTEST ", "PASSED" if bad[0] == 0 else "FAILED %d" % bad[0])
+	Sfx.quit_game(bad[0])
+
+
+## No shot while climbing or running, and the hands on the rungs.
+func _ladder_hands(folder: String, expect: Callable) -> void:
+	var b := game.church
+	var p := game.player
+	var gun := game.rifle
+	game.weapons.give("uzi")
+	p.place(b.to_global(Vector3(12.6, 0.1, 3.0)), b.rotation.y + PI / 2)
+	await _wait(1.5)
+	var shots := [0]
+	gun.fired.connect(func() -> void: shots[0] += 1)
+	_hold(KEY_W, true)
+	while not p.climbing():
+		await get_tree().process_frame
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	for i in 7:
+		await _wait(0.13 if i else 0.5)
+		if folder:
+			_hold(KEY_W, false)
+			await _frames(2)
+			await _save(folder, "hands_%d" % i)
+			_hold(KEY_W, true)
+	p.pitch = -0.7
+	await _wait(0.3)
+	if folder:
+		await _save(folder, "hands_down")
+	p.pitch = 0.75
+	await _wait(0.3)
+	if folder:
+		await _save(folder, "hands_up")
+	p.pitch = 0.0
+	expect.call(shots[0] == 0 and not gun.visible, "the trigger held on the ladder: %d shots, gun away" % shots[0])
+	while p.climbing() and p.ladder_over() < 0.35:
+		await get_tree().process_frame
+	if folder:
+		await _save(folder, "hands_top")
+	while p.climbing():
+		await get_tree().process_frame
+	_hold(KEY_W, false)
+	await _wait(1.2)
+	expect.call(shots[0] > 3, "off the ladder the gun comes up and fires: %d shots" % shots[0])
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	p.place(b.to_global(Vector3(0, 0.1, 24)), b.rotation.y + PI)
+	await _wait(0.5)
+	_hold(KEY_W, true)
+	_hold(KEY_SHIFT, true)
+	await _wait(0.3)
+	shots[0] = 0
+	_mouse(MOUSE_BUTTON_LEFT, true)
+	await _wait(0.8)
+	expect.call(shots[0] == 0, "running with the trigger held: %d shots" % shots[0])
+	_hold(KEY_SHIFT, false)
+	await _wait(0.6)
+	expect.call(shots[0] > 2, "walking again: %d shots" % shots[0])
+	_mouse(MOUSE_BUTTON_LEFT, false)
+	_hold(KEY_W, false)
+
+
+func _ladder_picture(folder: String) -> void:
+	var b := game.church
+	var cam := Camera3D.new()
+	cam.near = 0.05
+	cam.far = 9500.0
+	game.add_child(cam)
+	game.hud.visible = false
+	for v: Array in [["climb_side", Vector3(14.5, 5.5, 7.5), Vector3(11.0, 5.0, 3.0), 60.0], ["climb_out", Vector3(17, 2.0, 1.0), Vector3(10.8, 5.0, 3.0), 60.0], ["climb_top", Vector3(8.6, 11.8, 4.6), Vector3(10.9, 9.6, 3.0), 70.0]]:
+		cam.global_position = b.to_global(v[1])
+		cam.look_at(b.to_global(v[2]))
+		cam.fov = v[3]
+		cam.current = true
+		await _wait(0.5)
+		await _save(folder, v[0])
+	game.player.camera.current = true
+	cam.queue_free()
+	game.hud.visible = true
+
+
+## Walks through these places with the real keys. False if it gets stuck.
+func _walk_to(places: Array) -> bool:
+	var p := game.player
+	_hold(KEY_W, true)
+	for to: Vector3 in places:
+		var t := 0.0
+		while Vector2(p.global_position.x - to.x, p.global_position.z - to.z).length() > 0.35:
+			p.yaw = atan2(p.global_position.x - to.x, p.global_position.z - to.z)
+			await get_tree().process_frame
+			t += get_process_delta_time()
+			if t > 9.0:
+				_hold(KEY_W, false)
+				print("      stuck at ", game.church.to_local(p.global_position))
+				return false
+	_hold(KEY_W, false)
+	return true
+
+
 ## The engine hall, the parking lot and what stands beside the brick works: ways in and out, a walk with real keys, zombies.
 func _works_test() -> void:
 	var bad := [0]
@@ -2520,9 +2813,9 @@ func _load_pics(folder: String, only: String) -> void:
 	if want.call("barrier"):
 		b.reset()
 		game.weapons.give("bar")
-		p.place(b.to_global(Vector3(3.2, 0.1, 1.2)), 0.0)
+		p.place(b.to_global(Vector3(-1.9, 2.75, -2.45)), 0.0)
 		await _frames(3)
-		_look_at(b.to_global(Vector3(2.0, 1.0, -3.2)))
+		_look_at(b.to_global(Vector3(1.8, 4.6, -2.45)))
 		await _wait(1.4)
 		await snap.call("barrier")
 	if want.call("turret"):
@@ -3409,17 +3702,17 @@ func _building_test() -> void:
 	b.settle()
 	# buying
 	var gate := b._barriers[0].global_position
-	p.place(gate + b.basis * Vector3(0, 0.1, 1.5), b.rotation.y)
+	p.place(gate + b.basis * Vector3(-1.5, 0.0, 0), b.rotation.y - PI / 2)  # on the last steps below it
 	await _wait(0.4)
 	w.money = 900
 	await _key(KEY_E, 0.05)
 	expect.call(not b.opened[0] and w.money == 900, "$900 is not enough")
 	await _key(KEY_W, 1.2)
-	expect.call(b.to_local(p.global_position).z > b.to_local(gate).z, "a shut barrier cannot be walked through")
+	expect.call(b.to_local(p.global_position).x < b.to_local(gate).x, "a shut barrier cannot be walked through")
 	w.money = 5000
 	for k in Building.STAIRS:
 		gate = b._barriers[k].global_position
-		p.place(gate + b.basis * Vector3(0, 0.1, 1.5), b.rotation.y)
+		p.place(gate + b.basis * Vector3(-1.5, 0.0, 0), b.rotation.y - PI / 2)
 		await _wait(0.25)
 		await _key(KEY_E, 0.05)
 		expect.call(b.opened[k] and w.money == 5000 - 1000 * (k + 1), "E clears floor %d for $1000 (%d left)" % [k, w.money])
@@ -3759,7 +4052,7 @@ func _building_shots(folder: String) -> void:
 	for k in Building.STAIRS:
 		b.open(k)
 	b.reset()
-	for v: Array in [["02_front", Vector3(20, 5, 32), Vector3(0, 5, 0), 48.0], ["03_corner", Vector3(-28, 14, 24), Vector3(-2, 5, 0), 48.0], ["04_lobby", Vector3(6.5, 1.7, 6.8), Vector3(-0.5, 1.3, -2.0), 68.0], ["05_barrier", Vector3(3.0, 1.6, 0.8), Vector3(2.2, 1.0, -3.4), 55.0],
+	for v: Array in [["02_front", Vector3(20, 5, 32), Vector3(0, 5, 0), 48.0], ["03_corner", Vector3(-28, 14, 24), Vector3(-2, 5, 0), 48.0], ["04_lobby", Vector3(6.5, 1.7, 6.8), Vector3(-0.5, 1.3, -2.0), 68.0], ["05_barrier", Vector3(-1.9, 4.3, -2.45), Vector3(1.8, 4.7, -2.45), 62.0],
 		["06_health", Vector3(-6.6, 1.7, -2.6), Vector3(-3.2, 1.3, -4.8), 68.0], ["07_stairwell", Vector3(2.3, 5.3, -1.8), Vector3(-0.6, 4.6, -6.6), 80.0], ["08_box", Vector3(6.9, 12.5, 0.6), Vector3(4.4, 11.0, -5.4), 66.0], ["09_floor2", Vector3(7.6, 5.3, 2.8), Vector3(2.6, 5.0, -4.6), 70.0], ["10_terrace", Vector3(-13.8, 5.4, 6.9), Vector3(2, 4.8, 3.6), 72.0],
 		["11_terrace2", Vector3(10.6, 9.0, 3.3), Vector3(-2, 8.2, 0.8), 72.0], ["12_floor3", Vector3(7.0, 8.9, 0.9), Vector3(2.8, 8.4, -4.8), 70.0], ["16_heavy", Vector3(-2.8, 12.5, 0.8), Vector3(-5.8, 11.2, -3.0), 66.0], ["17_tank", Vector3(27, 3.0, 17), Vector3(15, 3.5, 0), 62.0], ["18_back", Vector3(-20, 3.0, -26), Vector3(0, 5, 0), 50.0],
 		["19_whole", Vector3(-4, 9, 46), Vector3(4, 6, 0), 74.0], ["20_hall_front", Vector3(-24, 1.8, 15), Vector3(-20, 3.6, 2), 66.0], ["21_hall", Vector3(-16, 1.7, 1.6), Vector3(-25, 2.6, -5), 84.0], ["22_hall_out", Vector3(-25.6, 1.7, 0.6), Vector3(-15, 2.4, -1), 84.0], ["23_tower", Vector3(18, 1.7, 8), Vector3(26.6, 8.5, -9), 66.0],

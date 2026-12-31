@@ -547,6 +547,6 @@ for s in (-1, 1): box(h, (min(s * .09, s * .30), -.17, -.20), (max(s * .09, s * 
 f, h = finish("Base", f), finish("Head", h); h.location = B(0, .86, 0); g2 = ground; g2.location.z = .06; bake([f, h]); save([f, h], "turret")
 json.dump({"at": AT, "yaw": YAW, "tank": [21.5, 1.0, 2.84], "half": [X, Z], "storey": H, "wall": T, "wells": [list(w) for w in WELL], "well_half": W, "flight": D, "stairs": STAIR, "storeys": [[[-X, -Z, X, Z], HALL]] + STOREY[1:], "floors": [[[-X, -Z, X, Z], HALL]] + FLOOR[1:], "wings": [HALL], "reach": [25.0, 14.0], "middle": [-6.0, 0.0],
     "pads": [[-30.0, -13.5, 30.0, 11.0, 13.0, 0.0], [30.0, -4.8, 54.0, 11.6, 9.0, UP - .04]], "yard": [HUT], "cars": CARS, "lift": UP - .04,
-    "barrier": [WELL[0][0] + W - D / 2, WELL[0][1] + W - D - .28], "solid": [[[round(float(v), 2) for v in r] for r in s] for s in SOLID], "ways_in": [[1.5, 9.6, 1.5, 6.9], [7.5, 9.6, 7.5, 6.9], [16.6, 3.1, 13.6, 3.1], [7.5, -9.6, 7.5, -6.8], [-21., 5.6, -21., 2.6], [-21.4, -9.6, -21.4, -6.6]],
+    "barrier": [WELL[0][0] + W - D + .30, WELL[0][1] + W - D / 2], "solid": [[[round(float(v), 2) for v in r] for r in s] for s in SOLID], "ways_in": [[1.5, 9.6, 1.5, 6.9], [7.5, 9.6, 7.5, 6.9], [16.6, 3.1, 13.6, 3.1], [7.5, -9.6, 7.5, -6.8], [-21., 5.6, -21., 2.6], [-21.4, -9.6, -21.4, -6.6]],
     "openings": [[[round(float(v), 2) for v in r] for r in s] for s in OPEN], "turret_box": [11.9, -5.2, 0.0, 0], "gun_box": [7.0, -4.6, -.25, 3]}, open(f"{ROOT}/world/building/layout.json", "w"))
 print("BUILDING done")

@@ -2,7 +2,7 @@ class_name Zombie
 extends Node3D
 ## One pooled zombie. The Horde calls tick(); nothing here runs by itself.
 
-enum {OFF, WALK, ATTACK, STAGGER, DYING, CORPSE, SINKING, BOARD}
+enum {OFF, WALK, ATTACK, STAGGER, DYING, CORPSE, SINKING, BOARD, LADDER}  ## the last two are moved by climb_in and climb_ladder
 enum {BULLET, HEAVY, CANNON}  ## how a hit tears: a rifle, the .50 cal, the 20 mm
 const WOUNDS := ["wound_a", "wound_b", "wound_c", "wound_d"]
 enum {CLIMBING, CRAWLING, PRYING, FALLING_IN}  ## stages of climbing into the tank
@@ -21,6 +21,16 @@ var dust := 0.0
 var tread := 0.0  ## metres walked since its last footstep
 var screamed := false  ## a runner screams once, when it closes in
 var aboard := CLIMBING
+var rung := 0.0  ## height on the ladder it is climbing
+var queuing := false  ## waiting for its turn on one
+var _ladder: RoofWay.Ladder
+var _house: Building
+var _which := 0
+var _going_up := true
+var _held := 0.0  ## seconds on it
+var _over := 0.0  ## 0 on the rungs, 1 on the roof
+var _blow := 0.0  ## seconds until it can strike again from there
+var _drop := 0.0  ## falling off one alive, metres a second
 var _spot := Vector3.ZERO  ## on the tank, relative to it
 var _leap := Vector3.ZERO  ## where it stood when it got hold
 var _face := 0.0  ## which way it looks, relative to the tank
@@ -130,6 +140,7 @@ func spawn(at: Vector3, yaw: float, kind := "shambler") -> void:
 	_squash_to = 1.0
 	path.clear()
 	_way = 0.0
+	queuing = false
 	_prey = null
 	quarry = null
 	tread = randf()
@@ -184,7 +195,7 @@ func collapse() -> void:
 
 
 func alive() -> bool:
-	return state == WALK or state == ATTACK or state == STAGGER or state == BOARD
+	return state == WALK or state == ATTACK or state == STAGGER or state >= BOARD
 
 
 func measure() -> void:
@@ -252,10 +263,21 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 	var gap := to.length()
 	match state:
 		WALK:
-			var indoors: bool = horde.buildings.at(at.x, at.y) != null
+			var house := horde.buildings.at(at.x, at.y)
+			var indoors: bool = house != null
 			while path.size() > 1 and at.distance_squared_to(path[0]) < (0.3 if indoors else 1.4):
 				_way -= path[0].distance_to(path[1])
 				path.remove_at(0)
+			var waits := false  # for its turn on a ladder
+			if house and house.up_top and path and not wounds.crawling:
+				var l := house.up_top.ladder_from(at, _stand, path[0])
+				if l >= 0:
+					var up := path[0] == house.up_top.ladders[l].top_w
+					if house.up_top.take_hold(l, self, up):
+						_take_ladder(house, l, up)
+						return
+					waits = true
+					queuing = true
 			var goal := to if path.size() <= 1 else path[0] - at
 			var lost := false  # after something on another floor with no way there: never gather underneath it
 			if path.size() <= 1 and indoors and absf(target.y - _stand) > 1.5:
@@ -269,7 +291,7 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 			var speed := _v("crawl_speed" if wounds.crawling else "walk_speed") * _pace * clampf(cos(off), 0.2, 1.0)
 			var far := _v("far_distance")
 			var rush := hurry * lerpf(1.0, _v("far_pace"), smoothstep(far * 0.8, far * 1.2, maxf(gap, way_left(Vector2(target.x, target.z)))))
-			speed *= rush if not lost else 0.0
+			speed *= rush if not lost and not waits else 0.0
 			var jog := rush > (1.25 if _hurrying else 1.45)
 			if jog != _hurrying:
 				_hurrying = jog
@@ -411,6 +433,129 @@ func _noises(k: float, list: Array) -> void:
 ## How far open the lids are during tank_heave: a pull that fails, then one that does it. Same curve as in tools/make_moves.py.
 static func lids(k: float) -> float:
 	return 0.17 * smoothstep(0.36, 0.43, k) * (1.0 - smoothstep(0.45, 0.475, k)) + 0.28 * smoothstep(0.54, 0.66, k) + 0.72 * smoothstep(0.68, 0.80, k)
+
+
+# ---------------------------------------------------------------- ladders
+
+func _take_ladder(house: Building, l: int, up: bool) -> void:
+	state = LADDER
+	_house = house
+	_which = l
+	_ladder = house.up_top.ladders[l]
+	_going_up = up
+	rung = 0.0 if up else _ladder.height
+	_over = 0.0 if up else 1.0
+	_blow = 0.4
+	_drop = 0.0
+	_held = 0.0
+	step = 0.0
+	queuing = false
+	_knock = Vector2.ZERO
+	_leap = house.to_local(global_position)
+	_t = 0.0
+	if up:
+		_play(rig.clip("ladder"), _climb_speed() / 0.6, 0.2)
+
+
+func _climb_speed() -> float:
+	return float(Data.zombies.get_value("ladder", "speed")) * (float(Data.zombies.get_value("ladder", "runner")) if _runs else 1.0)
+
+
+## Stepping over the edge at the end of the climb: no longer in the way of those behind.
+func over_the_top(up: bool) -> bool:
+	return up and _going_up and _over > 0.35
+
+
+## Called instead of tick() while on a ladder: hand over hand, one behind the other, then over the edge of the roof.
+func climb_ladder(delta: float, interval: float, player: Vector3) -> void:
+	_t += delta
+	_held += delta
+	var way := _house.up_top
+	var here := Vector3(_ladder.foot.x, rung, _ladder.foot.y)
+	var over: float = delta / float(Data.zombies.get_value("ladder", "over_seconds"))
+	if _drop > 0.0:  # lost a leg up there
+		_drop += 9.8 * delta
+		rung -= _drop * delta
+		here.y = rung
+		if rung <= 0.0:
+			Sfx.play_at("flesh_hit", global_position, 2.0)
+			_step_off(_ladder.foot)
+			return
+	elif _going_up and rung >= _ladder.height:
+		if _over == 0.0:
+			_play_walk()
+		_over = minf(_over + over, 1.0)
+		if _over >= 1.0:
+			_step_off(_ladder.top)
+			return
+	elif not _going_up and _over > 0.0:
+		if _over == 1.0:
+			_play_walk()
+		_over = maxf(_over - over, 0.0)
+		if _over == 0.0:
+			_play(rig.clip("ladder"), -_climb_speed() / 0.6, 0.2)
+	else:
+		var free := way.room(_which, self, _going_up)
+		var p := _house.to_local(player)
+		var near := absf(p.x - here.x) < 0.7 and absf(p.z - here.z) < 0.7
+		if near:
+			var off := p.y - rung if _going_up else rung - p.y
+			if off > 0.0:
+				free = minf(free, off - 1.3)
+			_blow -= delta
+			if _blow <= 0.0 and absf(p.y - rung) < 1.9 and player.distance_squared_to(global_position) < 4.0:
+				_blow = Data.zombies.get_value("ladder", "strike_seconds")
+				horde.attack_started(self)
+				horde.player_struck(wounds.attack_damage(), global_position)
+				harmed = true
+		var go := clampf(free, 0.0, _climb_speed() * delta)
+		_ap.speed_scale = go / maxf(_climb_speed() * delta, 1e-5)
+		rung += go if _going_up else -go
+		step += go
+		if step > 0.6:
+			step -= 0.6
+			if player.distance_squared_to(global_position) < 500.0:
+				Sfx.play_at("hull_scrape", global_position + Vector3.UP * 1.5, -14.0, 0.2, 1.5)
+		if not _going_up and rung <= 0.0:
+			_step_off(_ladder.foot)
+			return
+		rung = clampf(rung, 0.0, _ladder.height)
+		here.y = rung
+	if _over > 0.0:
+		var top := way.height(_ladder.top)
+		here = Vector3(lerpf(_ladder.foot.x, _ladder.top.x, _over), lerpf(_ladder.height, top, smoothstep(0.2, 1.0, _over)), _ladder.foot.y)
+	if _held < 0.25 and _going_up and _drop == 0.0:
+		here = _leap.lerp(here, _held / 0.25)
+	var s := scale.x
+	var face := atan2(_ladder.inward, 0.0)
+	global_transform = _house.global_transform * Transform3D(Basis(Vector3.UP, face).scaled_local(Vector3.ONE * s), here - Vector3.UP * who.low * s)
+	_yaw = _house.rotation.y + face
+	_stand = _house.position.y + here.y
+	_debt += delta
+	if _debt >= interval:
+		_flush()
+
+
+func _step_off(at: Vector2) -> void:
+	var p := _house._world(at)
+	_stand = _house.position.y + (rung if _over < 0.5 else _house.up_top.height(at)) + 0.1
+	_ap.speed_scale = 1.0
+	state = WALK
+	_missed = 0.0
+	while path and path[0] != p:
+		path.remove_at(0)
+	if path:
+		path.remove_at(0)
+	measure()
+	_place(p)
+	_sound = global_position
+	_play_walk()
+
+
+## Shot dead on a ladder: away from the wall and down.
+func _off_ladder() -> void:
+	_stand = global_position.y
+	fling(_house.basis * Vector3(-_ladder.inward * randf_range(1.0, 2.0), 0.6, randf_range(-0.7, 0.7)))
 
 
 func _fall_in() -> void:
@@ -584,6 +729,8 @@ func _place(at: Vector2) -> void:
 			at.x = now.x
 		else:
 			at = now
+	if alive() and at != now and Ground.below(at.x, at.y, _stand) < _stand - 1.5 and horde.buildings.at(at.x, at.y):
+		at = now  # nobody is shoved off an edge
 	if alive() and horde.tank:
 		at = horde.tank.keep_out(at)
 	if alive() and horde.turrets:
@@ -594,7 +741,7 @@ func _place(at: Vector2) -> void:
 	_tilt = move_toward(_tilt, 1.0 if lying else 0.0, 0.03)
 	var up := Vector3.UP
 	if _tilt > 0.0:
-		_up = _up.lerp(Ground.up(at.x, at.y), 0.15).normalized()
+		_up = _up.lerp(Ground.up(at.x, at.y, _stand + 0.1), 0.15).normalized()
 		up = Vector3.UP.lerp(_up, _tilt).normalized()
 	var side := up.cross(Vector3(sin(_yaw), 0, cos(_yaw))).normalized()
 	var stand := Basis(side, up, side.cross(up)).scaled_local(Vector3(s, s * _squash, s))
@@ -646,6 +793,7 @@ func part_position(part: int) -> Vector3:
 func take_hit(part: int, damage: float, at: Vector3, direction: Vector3, force := BULLET) -> Dictionary:
 	_flush()
 	var on_tank := state == BOARD
+	var on_ladder := state == LADDER
 	var r := wounds.hit(part, damage)
 	var big := damage > 60.0
 	_bleed(at, direction, big, force, part)
@@ -662,6 +810,12 @@ func take_hit(part: int, damage: float, at: Vector3, direction: Vector3, force :
 		_knock = Vector2(direction.x, direction.z) * [1.6 if big else 0.5, 4.5, 6.0][force]
 		if on_tank:
 			_tumble_off()
+		elif on_ladder:
+			_off_ladder()
+	elif on_ladder:
+		if r.began_crawling and _over == 0.0:
+			_drop = 0.5  # nothing to stand on: down it goes
+			_play(rig.one_of("stagger"), 1.0, 0.1)
 	elif on_tank:
 		pass  # hangs on
 	elif r.began_crawling:

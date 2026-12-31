@@ -241,6 +241,21 @@ func follow(delta: float, model: Transform3D, bolt: Transform3D, mag: Transform3
 		_place_sleeve(a)
 
 
+## On a ladder: both hands put where they belong, closed 0 to 1 round a bar. `body` is where the climber's shoulders are, seen from the camera.
+func climb(delta: float, poses: Dictionary, closed: Dictionary, fist: Array, open: Array, body: Transform3D) -> void:
+	for side: String in _sides:
+		var a: Arm = _sides[side]
+		var s := 1.0 if side == "right" else -1.0
+		a.held = poses[side]
+		a.wrist.transform = a.held
+		for i in 15:
+			var bend := deg_to_rad(lerpf(open[i], fist[i], clampf(closed[side] * 1.25 - LATE[i / 3], 0.0, 1.0)))
+			a.bones.set_bone_pose_rotation(a.index[i], a.rest[i] * Quaternion(Vector3.RIGHT, bend))
+		var lifted := (body.affine_inverse() * a.held.origin).y
+		a.elbow = body * Vector3(s * 0.33, minf(-0.42 + lifted * 0.55, -0.2), -0.02)
+		_place_sleeve(a)
+
+
 ## A quick movement there and back around `at`.
 static func _dip(p: float, at: float) -> float:
 	var d := (p - at) / 0.032

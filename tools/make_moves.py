@@ -175,6 +175,14 @@ def fours(t):  # hands and knees; a hand and the knee across move together
         u = (t + ph + .5) % 1; a = (.17 - .68 * u) if u < .5 else -.17 + .34 * e(.5, 1, u); up = .05 * math.sin(math.pi * max(0, (u - .5) * 2)); o["foot" + s] = (m * .14, -.50 + a, .08 + up)
     return acted(o, t)
 clip("tank_climb", 3.6, lambda t: acted(between(CLIMB, t), t)); n = FPS; write("tank_fours-loop", [fours(i / n) for i in range(n + 1)], True)
+# ---- a ladder (user, 31 Dec 2026): one round takes it up .6 m, two rungs; the body stands still here, the game lifts it. Rungs .40 ahead, every .3 m
+def ladder(t):
+    o = dict(f=.03 + .015 * S(2 * t), z=.99 + .012 * S(2 * t, .2), x=.03 * S(t, .1), lean=9, spine=6, head=34 + 5 * S(t, .3), twist=8 * S(t, .05), roll=6 * S(t, .3), jaw=10 + 5 * S(2 * t), toe=6, palm=(0, -.75, .55)); grip = .64
+    for s, ph, m in (("L", 0, 1), ("R", .5, -1)):
+        def at(u, top): k = e(0, 1, (u - grip) / (1 - grip)); return (top - .6 * u, 0.) if u < grip else (top - .6 * grip + .6 * grip * k, math.sin(math.pi * (u - grip) / (1 - grip)))
+        h, a = at((t + ph) % 1, 1.80); o["hand" + s] = (m * .17, .40 - .12 * a, h + .04 * a); h, a = at((t + ph + .5) % 1, .72); o["foot" + s] = (m * .12, .27 - .16 * a, h + .03 * a)
+    return acted(o, t)
+write("ladder-loop", [ladder(i / FPS) for i in range(FPS + 1)], True)
 FAR = .62  # the middle of the hatch lies this far ahead of a zombie kneeling beside it, its lids .10 above the roof
 def lids(t): return .17 * e(.36, .43, t) * (1 - e(.45, .475, t)) + .28 * e(.54, .66, t) + .72 * e(.68, .80, t)  # how far open; Zombie.lids in the game says the same
 def heave(t):  # two blows on the lid, a pull that fails, then the pull that does it

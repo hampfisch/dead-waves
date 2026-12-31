@@ -38,8 +38,9 @@ static func below(x: float, z: float, y: float) -> float:
 
 
 ## Which way up is on it.
-static func up(x: float, z: float) -> Vector3:
-	return Vector3.UP if buildings and buildings.at(x, z) else normal(x, z)
+static func up(x: float, z: float, y := -1e9) -> Vector3:
+	var b := buildings.at(x, z) if buildings else null
+	return b.up_at(x, z, y) if b else normal(x, z)
 
 
 static func normal(x: float, z: float) -> Vector3:

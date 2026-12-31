@@ -12,12 +12,16 @@ var held: String:  ## the gun chosen, which may still be on its way up
 	get:
 		return guns[slot]
 
+var climbing := ClimbHands.new()
+
 @onready var rifle: Rifle = $Rifle
 
 
 func setup(p: Player, b: Bullets) -> void:
 	player = p
 	rifle.player = p
+	climbing.player = p
+	add_child(climbing)
 	rifle.bullets = b
 	reset()
 
@@ -75,7 +79,7 @@ func rounds() -> int:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player.controls_on or player.vehicle or player.hands_full:
+	if not player.controls_on or player.vehicle or player.hands_full or player.climbing():
 		return
 	for i in MOST:
 		if event.is_action_pressed("weapon_%d" % (i + 1)):
@@ -98,7 +102,7 @@ func switch(to: int) -> void:
 
 ## The old gun goes down before the new one comes up.
 func _process(_delta: float) -> void:
-	if player.health.is_dead() or player.vehicle or player.hands_full:
+	if player.health.is_dead() or player.vehicle or player.hands_full or player.climbing():
 		rifle.active = false
 		return
 	if not ready_() and rifle.stow >= 1.0:

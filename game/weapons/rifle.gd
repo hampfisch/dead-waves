@@ -204,7 +204,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func pull_trigger() -> void:
-	if not active or stow > 0.1:
+	if not active or stow > 0.1 or not player.may_shoot():
 		return
 	if state.fire():
 		_shoot()
@@ -321,7 +321,7 @@ func _update_action(delta: float) -> void:
 	var phase := state.phase
 	state.advance(delta)
 	_since_shot += delta
-	if action == "auto" and ((player.controls_on and Input.is_action_pressed("fire")) or trigger_override) and state.can_fire() and stow <= 0.1:
+	if action == "auto" and player.may_shoot() and ((player.controls_on and Input.is_action_pressed("fire")) or trigger_override) and state.can_fire() and stow <= 0.1:
 		state.fire()
 		_shoot()
 	# sounds at fixed moments: [phase, seconds, name]

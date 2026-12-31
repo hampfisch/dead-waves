@@ -6,7 +6,7 @@ extends Node3D
 ## Positions with an l in front are relative to the building. Stairs t runs 0 to 4, one for each corner passed.
 
 const CELL := 0.5
-const STAIRS := 3  ## stairs of the first building, with a barrier at the foot of each
+const STAIRS := 3  ## stairs of the first building, with a barrier at the top of each
 const BODY := 0.3  ## room a zombie needs beside a wall
 const FENCE := 32  ## physics layer that stops only the player: handrails and turrets
 
@@ -38,6 +38,7 @@ var _floors: Array[Array] = []  ## what each level covers, terraces included: a 
 var _rooms: Array[Array] = []  ## inside the outer walls of each storey
 var _wings: Array[Rect2] = []  ## rooms on the ground floor outside the main walls: the engine hall
 var _middle := Vector2.ZERO  ## where the middle of the plan lies, when it reaches further to one side
+var up_top: RoofWay  ## ladders, roof and iron stairs, where a building has them
 var _changed := false
 var _note := ""
 var _note_t := 0.0
@@ -81,6 +82,8 @@ func setup(game: Game, file := "layout") -> void:
 	_at = position
 	_build()
 	_plan_floors()
+	if plan.has("roof"):
+		up_top = RoofWay.new(self)
 	var shut: Array[Rect2] = [Rect2(-_half, _half * 2.0).grow(1.0)]
 	for r in _wings:
 		shut.append(r.grow(1.0))
@@ -189,12 +192,12 @@ func _process(delta: float) -> void:
 		if _falling[k] >= 0.0:
 			_falling[k] += delta / float(Data.building.get_value("barriers", "fall_seconds"))
 			var f := minf(_falling[k], 1.0)
-			_barriers[k].position.y = k * _storey - f * f * 2.6
-			_barriers[k].rotation = Vector3(sin(f * 40.0) * 0.03 * (1.0 - f), PI / 2, sin(f * 31.0) * 0.05)
+			_barriers[k].position.y = (k + 1) * _storey - f * f * 2.6
+			_barriers[k].rotation = Vector3(sin(f * 40.0) * 0.03 * (1.0 - f), 0, sin(f * 31.0) * 0.05)
 			if f >= 1.0:
 				_falling[k] = -1.0
 				_barriers[k].visible = false
-		var near: bool = not opened[k] and _game.playing and _barriers[k].global_position.distance_to(me + Vector3.UP * 0.2) < 7.0
+		var near: bool = not opened[k] and _game.playing and absf(_barriers[k].global_position.y - me.y) < 2.4 and _barriers[k].global_position.distance_to(me) < 7.0
 		_labels[k].visible = near
 		if near:
 			_labels[k].text = _note if _note_t > 0.0 else "Clear the way  $%d   %s" % [price(), Controls.key("interact")]
@@ -222,8 +225,7 @@ func _make_barrier(k: int) -> void:
 	cs.position.y = 1.25
 	body.add_child(cs)
 	b.add_child(body)
-	b.position = Vector3(plan.barrier[0], k * _storey, plan.barrier[1])
-	b.rotation.y = PI / 2
+	b.position = Vector3(plan.barrier[0], (k + 1) * _storey, plan.barrier[1])  # at the top, across the last step (user, 31 Dec 2026)
 	add_child(b)
 	_barriers.append(b)
 	var label := Label3D.new()
@@ -267,7 +269,7 @@ func open(k: int) -> void:
 	var at_ := _barriers[k].global_position
 	Sfx.play_at("barrier_fall", at_ + Vector3.UP, 10.0)
 	for i in 4:
-		_game.effects.impact(at_ + basis * Vector3(randf_range(-0.6, 0.6), 0.3 + i * 0.5, 0), Vector3.UP, "sand", Vector3.DOWN)
+		_game.effects.impact(at_ + basis * Vector3(0, 0.3 + i * 0.5, randf_range(-0.6, 0.6)), Vector3.UP, "sand", Vector3.DOWN)
 
 
 func _body(k: int) -> CollisionShape3D:
@@ -279,8 +281,8 @@ func reset() -> void:
 		opened[k] = false
 		_falling[k] = -1.0
 		_barriers[k].visible = true
-		_barriers[k].rotation = Vector3(0, PI / 2, 0)
-		_barriers[k].position.y = k * _storey
+		_barriers[k].rotation = Vector3.ZERO
+		_barriers[k].position.y = (k + 1) * _storey
 		_body(k).disabled = false
 	_changed = true
 
@@ -297,7 +299,7 @@ func settle() -> void:
 # ---------------------------------------------------------------- the floor plan
 
 func _plan_floors() -> void:
-	for level in levels:
+	for level in levels + (1 if plan.has("roof") else 0):
 		var bytes := PackedByteArray()
 		bytes.resize(cols * rows)
 		_solid.append(bytes)
@@ -311,7 +313,18 @@ func _plan_floors() -> void:
 		g.update()
 		_grids.append(g)
 		var t: float = plan.wall
-		if plan.has("walls"):  # drawn wall by wall; past the edge of a floor nobody can stand
+		if level == levels:  # the roof, to its edge
+			var r: Array[Rect2] = _rects([plan.roof.rect])
+			for i in cols * rows:
+				if not r[0].grow(-BODY).has_point(_centre(i)):
+					bytes[i] = 1
+					g.set_point_solid(Vector2i(i % cols, i / cols))
+			_solid[level] = bytes
+			for q in _rects(plan.roof.holes) + _rects(plan.roof.solid):
+				_fill(level, q.grow(BODY), true)
+			for d: Dictionary in plan.climbs:
+				_fill(level, Rect2(minf(d.side * d.x[0], d.side * d.x[1]), d.from[0], 1.25, d.end - d.from[0]).grow(BODY), true)
+		elif plan.has("walls"):  # drawn wall by wall; past the edge of a floor nobody can stand
 			for i in cols * rows:
 				var c := _centre(i)
 				if level and not (_in(_floors[level], c + Vector2(BODY, BODY)) and _in(_floors[level], c - Vector2(BODY, BODY)) and _in(_floors[level], c + Vector2(BODY, -BODY)) and _in(_floors[level], c - Vector2(BODY, -BODY))):
@@ -337,7 +350,7 @@ func _plan_floors() -> void:
 		for r: Array in plan.solid[level] if plan.has("solid") else []:
 			_fill(level, Rect2(r[0], r[1], r[2] - r[0], r[3] - r[1]).grow(BODY), true)
 		# the corner where stairs start or arrive stays open towards its door
-		for w in _wells.size():
+		for w in _wells.size() if level < levels else 0:
 			if (level < _stairs.size() and _stairs[level] == w) or (level > 0 and _stairs[level - 1] == w):
 				var c := _corner(w, 0)
 				_fill(level, Rect2(c - Vector2(_lane + 0.2 if _wells[w].z > 0.0 else 0.45, _lane + 0.2), Vector2(_lane + 0.65, 2.0 * _lane + 0.95)), false)
@@ -413,6 +426,10 @@ func _round(w: int, p: Vector2) -> float:
 ## What somebody at height y stands on: x = height, y = stairs (-1 = a floor), z = how far up them, or the level.
 func _footing(p: Vector2, y: float) -> Vector3:
 	var top := y + 0.7
+	if up_top and top > 9.0:
+		var high := up_top.footing(p, top)
+		if high.x != INF:
+			return high
 	var w := _well(p)
 	if w >= 0:
 		var t := _round(w, p)
@@ -479,14 +496,28 @@ func floor_at(x: float, z: float, y: float) -> float:
 	return _at.y + _footing(_turned(x, z), y - _at.y).x
 
 
+## Which way up is where somebody at height y stands.
+func up_at(x: float, z: float, y: float) -> Vector3:
+	if up_top and y - _at.y > 9.0:
+		var p := _turned(x, z)
+		var f := _footing(p, y - _at.y)
+		if f.y < 0.0 and int(f.z) == levels and up_top._on_stair(p).x < 0.0:
+			return up_top.normal(p)
+	return Vector3.UP
+
+
 ## True where a walker standing at height y cannot go.
 func stops(x: float, z: float, y: float) -> bool:
 	var p := _turned(x, z)
 	var f := _footing(p, y - _at.y)
+	if up_top and f.x > 9.0:
+		var lane := up_top.lane(p, f.x)
+		if lane:
+			return lane < 0
 	if f.y < 0.0:
 		return _shut(int(f.z), p)
-	if not opened[int(f.y)] and f.z < 0.4:
-		return true  # the barrier at the foot
+	if not opened[int(f.y)] and f.z > 3.7:
+		return true  # the barrier at the top
 	var c := _wells[_stairs[int(f.y)]]
 	var out := maxf(absf(p.x - c.x), absf(p.y - c.y))
 	return out < _q + 0.2 or out > _w - 0.25
@@ -506,13 +537,18 @@ func slide(now: Vector2, at: Vector2, y: float) -> Vector2:
 # ---------------------------------------------------------------- finding the way. Runs on another core
 
 ## Corners to walk through from one place to another, when either is near the building.
-func route(paths: Paths, from: Vector3, to: Vector3) -> PackedVector2Array:
+func route(paths: Paths, from: Vector3, to: Vector3, who := -1) -> PackedVector2Array:
 	var a := _local(from)
 	var b := _local(to)
 	var far_a := not near(from.x, from.z)
 	var far_b := not near(to.x, to.z)
 	var fa := _footing(a, from.y - _at.y)
 	var fb := _footing(b, to.y - _at.y)
+	if up_top:
+		var pa := up_top.place(a, from.y - _at.y, fa)
+		var pb := up_top.place(b, to.y - _at.y, fb)
+		if up_top.leads(pa, pb):
+			return up_top.route(paths, from, to, a, pa, b, pb, who)
 	var flat_from := Vector2(from.x, from.z)
 	var flat_to := Vector2(to.x, to.z)
 	var out := PackedVector2Array()
@@ -543,6 +579,8 @@ func route(paths: Paths, from: Vector3, to: Vector3) -> PackedVector2Array:
 ## How far somebody really has to walk from `a` to `b`, stairs and all, when one of them is on another floor. `a` and `b` are
 ## `_local` places, `fa` and `fb` what they stand on. It shrinks all the way there, so nobody turns round half way.
 func walk_length(a: Vector2, fa: Vector3, b: Vector2, fb: Vector3) -> float:
+	if up_top:
+		return up_top.length(a, fa, b, fb)
 	var ha := fa.z if fa.y < 0.0 else fa.y + fa.z * 0.25  # storeys up
 	var hb := fb.z if fb.y < 0.0 else fb.y + fb.z * 0.25
 	if absf(ha - hb) < 0.2:
@@ -571,7 +609,9 @@ func walk_length(a: Vector2, fa: Vector3, b: Vector2, fb: Vector3) -> float:
 
 ## What somebody at `p` stands on, see `_footing`.
 func footing(p: Vector3) -> Vector3:
-	return _footing(_local(p), p.y - _at.y)
+	var q := _local(p)
+	var f := _footing(q, p.y - _at.y)
+	return up_top.place(q, p.y - _at.y, f) if up_top else f
 
 
 func _world(p: Vector2) -> Vector2:
@@ -614,6 +654,9 @@ func _walk(out: PackedVector2Array, a: Vector2, fa: Vector3, b: Vector2, fb: Vec
 	if fa.y >= 0.0:
 		var k := int(fa.y)
 		level = k + 1 if goal > k else k
+		if goal > k and not _free[k]:
+			_climb(out, k, fa.z, 3.0)
+			return  # the barrier at the top
 		_climb(out, k, fa.z, 4.0 if goal > k else 0.0)
 		at_ = _corner(_stairs[k], 0)
 	while level != goal:
@@ -630,7 +673,7 @@ func _walk(out: PackedVector2Array, a: Vector2, fa: Vector3, b: Vector2, fb: Vec
 		level += 1 if up else -1
 	if fb.y >= 0.0:
 		var k := int(fb.y)
-		if _free[k] and _cross(out, level, at_, _corner(_stairs[k], 0)):
+		if _cross(out, level, at_, _corner(_stairs[k], 0)):
 			_climb(out, k, 0.0 if level == k else 4.0, fb.z)
 			out.append(_world(b))
 	elif _cross(out, level, at_, b):
