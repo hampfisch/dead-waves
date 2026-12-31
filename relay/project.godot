@@ -1,0 +1,5 @@
+config_version=5
+
+[application]
+config/name="Dead Waves relay"
+run/max_fps=250

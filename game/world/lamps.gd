@@ -147,7 +147,7 @@ func on_sale() -> bool:
 
 
 func _free_hands() -> bool:
-	return not carrying and not _game.turrets.carrying and not _game.tank.manned
+	return not carrying and not _game.turrets.carrying and not _game.tank.manned and not _game.player.floored
 
 
 ## Beside the board on the building's wall, at any time.
@@ -184,7 +184,7 @@ func _say(what: String) -> void:
 func _take() -> void:
 	carrying = true
 	_hint_t = 5.0
-	_game.player.hands_full = true
+	_game.player.hands_full = not _game.player.floored
 
 
 func _nearest() -> Lamp:
@@ -205,6 +205,10 @@ func use() -> bool:
 	var l := _nearest()
 	if not l:
 		return false
+	if Coop.is_guest():
+		Coop.things.ask_lift_lamp(l)
+		return true
+	Coop.things.tell_lamp_gone(l)
 	_put_away(l)
 	_take()
 	Sfx.play("mag_out", -2.0)
@@ -219,13 +223,19 @@ func _aim() -> void:
 
 func place() -> bool:
 	_aim()
+	if carrying and standing().size() >= _all.size():
+		_game.hud.announce("No room for another lamp")
+		_ok = false
 	if not carrying or not _ok:
 		Sfx.play("denied", -6.0)
 		return false
 	carrying = false
 	_game.player.hands_full = false
 	_ghost.visible = false
-	set_down(_spot)
+	if Coop.is_guest():
+		Coop.things.ask_lamp(_spot)
+		return true
+	Coop.things.tell_lamp(set_down(_spot))
 	Sfx.play_at("turret_down", _spot.origin, 2.0, 0.05, 1.3)
 	return true
 
@@ -233,15 +243,19 @@ func place() -> bool:
 func set_down(where: Transform3D) -> Lamp:
 	for l in _all:
 		if not l.up:
-			l.up = true
-			l.node.global_transform = where
-			l.node.visible = true
+			stand(l, where)
 			return l
 	return null
 
 
+func stand(l: Lamp, where: Transform3D) -> void:
+	l.up = true
+	l.node.global_transform = where
+	l.node.visible = true
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if not _game or not _game.playing:
+	if not _game or not _game.playing or _game.player.floored:
 		return
 	if carrying and event.is_action_pressed("fire"):
 		place()
@@ -257,7 +271,7 @@ func _process(delta: float) -> void:
 	_tag.visible = _game.playing and _rack.global_position.distance_to(_game.player.global_position) < 6.0
 	if _tag.visible:
 		_tag.text = _tag_note if _tag_t > 0.0 else "Gas lamp  $%d   %s" % [price(), Controls.key("interact")]
-	_ghost.visible = carrying and _game.playing
+	_ghost.visible = carrying and _game.playing and not _game.player.floored
 	_hint.visible = false
 	if _ghost.visible:
 		_aim()

@@ -159,7 +159,30 @@ Godot: `~/Applications/Godot.app`. Blender 5.2: `~/Applications/Blender.app`. No
   `Blast` follows films of real shells: flash under 0.1 s, jet, black lobes with fire in the folds, dust skirt, brown cloud 8 s; `small` is the 20 mm hit. Smoke fades at the ground plane it began on (`smoke.gdshader` `ground`), no depth reads. Check with `--goreshots=/folder[,tank,small,...]` and `--goretest` (frame times in carnage).
   **User, 30 Dec 2026: blood was too bright, contrasty and slightly too much; tank smoke hid the view.** Now `blood_shade`, `stain_size`, `splash_*` in `zombies.cfg` `[gore]` and `dust`, `muzzle_smoke` in `tank.cfg` `[blast]`. Keep stains nearly opaque: see-through ones look like clay on the sand.
 
+## Two players (user, 31 Dec 2026)
+- **User's answers**: join by room code; 2 players first, 4 later; co-op waves; each keeps their own money, no sharing; go down, then be revived (about 30 s, can still fire a pistol; otherwise out until the next wave; both down = over);
+  about 50% more zombies a wave for two, same health, still 250 alive at most; the Sherman one at a time. Solo stays exactly as it is.
+  Claude chose: no friendly fire, the menu does not stop the game, joining only before a run (later: between waves), a barrier opens for both, max ammo for both, no voice, host leaves = over, no records.
+- **Public since 2.3 (user, 31 Dec 2026: "App and code")**, server address included. The private repository (remote `private`) keeps the branch `multiplayer` with its history, which holds server notes: **never push that branch or its commits to `origin`**; the public side gets one clean commit per version.
+- **All of it is built (user, 31 Dec 2026: "build the whole game").** Claude chose: only your own turrets can be picked up, any lamp by either; crates, box, wall guns and perks are each player's own; helping up takes 4 s, bleeding stops meanwhile, up with half health; down you crawl and hold a loaded Beretta, zombies leave you alone;
+  the last one standing being down = over; caught in the tank = down, not dead; a leaver's turrets go to the host. Numbers: `player.cfg` `[together]`, `waves.cfg` `per_friend`.
+- `SharedThings` (`shared_things.gd`): turrets, barriers, lamps, max ammo, tank. A guest asks, the host answers. The host only names each turret's target (`aim_at`); the guest's Mac turns the head and fires harmless rounds, so it glides. The driver's own Mac moves the tank (`Tank.taken` = the friend inside, `manned` = this player), the other follows (`_follow`).
+  `Downed` (pure) and `Fallen`: down, helped up, out until the break. `ui/fallen_view.gd`: its words.
+- **A broken connection**: the guest keeps money, guns, perks (`Coop._keep`) and tries for 45 s to get back in; the host lets anybody into a run under way (`_let_in`, `_catch_up`), knows them by their ticket, and gives turrets back. The host's own line breaks: they play on alone.
+- `game/net/`: `Coop` (autoload, every message, checks all that arrives), `CrowdNews` (zombies packed small), `Friend` (their soldier), `Human` (whom zombies go for; `Horde.humans[0]` is this Mac's player). Page: `ui/together_page.gd`.
+  The host's Mac runs zombies and waves. A guest's zombies only act out the news (`Zombie.act`, `mirror`, `show_hit`); a guest's bullets hit what the guest sees, the host works out damage and pays (`Horde.credit`).
+  Anything new a zombie does must be told in `CrowdNews`, or the guest never sees it. Raise `Coop.SPEAKS` when messages change.
+- The soldier: `tools/make_soldier.py` (needs `make_moves.py`). Bones the clips leave alone must be reset every frame, or turning them adds up to nonsense.
+- **Room codes (step 4, done before steps 2 and 3 at the user's wish)**: `relay/relay.gd` runs on the user's $4 server (Godot without a window), `game/net/relay_peer.gd` is the game's side, address in `data/online.cfg` (empty = this Mac only, `--here` forces that).
+  The server has run since 31 Dec 2026; how to reach it stands in `docs/private/server.md` (not in git). **Ask the user before logging in.** `tools/coop_test.sh FOLDER live` plays through it, `tools/coop_crowd.sh FOLDER` with 250 zombies and a friend whose game dies.
+  `SPEAKS` stands in both files: raise both together. The relay stores nothing and logs no addresses. The connection is not encrypted. The code is shown in a plain letter, because Pirata One's capitals are easily mixed up.
+  Server setup: `python3 tools/make_server_setup.py > build/server-setup.txt`, pasted as the server's "User data". Godot's `service(timeout)` never waits: the relay sleeps by its frame limit, or it burns a whole core.
+  Tests: `tools/coop_test.sh FOLDER online [DELAY JITTER LOSS]` (through a relay and `tools/bad_internet.py`), `relay/test_relay.gd` (rude visitors).
+- Tests: `WHAT=share tools/coop_test.sh FOLDER online` (turrets, lamp, tank) and `WHAT=sharefall ... online` (falling, helping, connections that break); `tools/coop_test.sh FOLDER` (two copies check each other, 1 min; the only time two windows may run), `--coop=poses=/folder`. By hand: `tools/play_together.sh` (a robot friend joins you) or `tools/play_together.sh two`.
+
 ## Traps already hit
+- Through the relay a player's first message can overtake the news that they are there: `RelayPeer._early` holds it, or they wait for ever.
+- A tank whose place jumps is thrown into the sky by its springs: set `_height` with it.
 - On battery this Mac holds its graphics back (an empty scene reads 8.3 ms instead of 2.7): compare speeds only on the charger, or within one run.
 - A turret aiming at moving targets needs the target's own speed fed forward, or a heavy head trails behind and misses at 190 m.
 - Preparing shaders in the background (low-priority tasks, empty first scene) does not free the main thread on Metal: tried and dropped.

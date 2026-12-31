@@ -15,6 +15,8 @@ var aiming := false
 var controls_on := false
 var hands_full := false  ## carrying a turret, so no gun
 var vehicle: Tank  ## set while inside; the tank then moves the player and the camera
+var floored := false  ## down in a game with a friend: crawls and holds a pistol until somebody helps
+var watching: Friend  ## out of the game for now, looking on over a friend's shoulder
 var sight_override := false  ## set by automated tests
 var health := Health.new(Data.player)
 var down := 0.0  ## 1 = fallen over dead
@@ -74,9 +76,27 @@ func revive() -> void:
 	health = Health.new(Data.player)
 	health.god = god
 	down = 0.0
+	floored = false
+	watching = null
 	board(null)
 	stance = Stance.STAND
 	_flinch = Vector2.ZERO
+
+
+## Down, but not gone yet.
+func fall_down() -> void:
+	board(null)
+	floored = true
+	stance = Stance.PRONE
+
+
+## Helped up: what they had stays theirs, the health a perk added too.
+func get_up(share: float) -> void:
+	health.get_up(share)
+	down = 0.0
+	floored = false
+	board(null)
+	stance = Stance.STAND
 
 
 ## Climbs into a tank, or out of it with null.
@@ -119,7 +139,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		var k := 0.0021 * look_scale * (Settings.scoped_sensitivity if aiming else Settings.sensitivity)
 		yaw = wrapf(yaw - event.relative.x * k, -PI, PI)
 		pitch = clampf(pitch - event.relative.y * k, -1.5, 1.5)
-	elif vehicle:
+	elif vehicle or floored:
 		return
 	elif event.is_action_pressed("crouch"):
 		_set_stance(Stance.STAND if stance == Stance.CROUCH else Stance.CROUCH)
@@ -155,7 +175,7 @@ func _physics_process(delta: float) -> void:
 	if controls_on:
 		wish = Input.get_vector("move_left", "move_right", "move_forward", "move_back")
 	_grip_t -= delta
-	if not _way and wish.y < -0.3 and _grip_t <= 0.0:
+	if not _way and not floored and wish.y < -0.3 and _grip_t <= 0.0:
 		_take_ladder()
 	if _way:
 		_climb(wish.y, delta)
@@ -163,6 +183,8 @@ func _physics_process(delta: float) -> void:
 	var pace := _v("speed", ["walk", "crouch", "prone"][stance])
 	if is_sprinting():
 		pace = _v("speed", "sprint")
+	if floored:
+		pace = _v("together", "crawl")
 	if aiming:
 		pace *= _v("speed", "aiming_multiplier")
 	var dir := Basis(Vector3.UP, yaw) * Vector3(wish.x, 0, wish.y) * pace
@@ -181,7 +203,7 @@ func _physics_process(delta: float) -> void:
 			_landing = clampf(-_fall * 0.02, 0.0, 0.25)
 			Sfx.play(ground.call(global_position), 0.0, 0.1, 0.85)
 		_fall = 0.0
-		if controls_on and Input.is_action_just_pressed("jump"):
+		if controls_on and Input.is_action_just_pressed("jump") and not floored:
 			if stance == Stance.STAND:
 				velocity.y = sqrt(2.0 * g * _v("jump", "height"))
 			else:
@@ -316,9 +338,12 @@ func _climb(wish: float, delta: float) -> void:
 
 func _process(delta: float) -> void:
 	health.advance(delta)
-	if health.is_dead():
+	if health.is_dead() and not floored:
 		down = move_toward(down, 1.0, delta / 0.9)
 	if vehicle:
+		return
+	if watching and is_instance_valid(watching):
+		_look_on(delta)
 		return
 	_flinch *= exp(-delta * 7.0)
 	_landing = move_toward(_landing, 0.0, delta * 0.7)
@@ -329,3 +354,18 @@ func _process(delta: float) -> void:
 	eye += look.x * sin(_bob) * bob * 0.6 + Vector3.UP * (-absf(cos(_bob)) * bob - _landing)
 	eye.y = lerpf(eye.y, minf(eye.y, global_position.y + 0.22), fallen)
 	camera.global_transform = Transform3D(look, eye)
+
+
+## Behind the friend who fights on, never inside a wall.
+func _look_on(delta: float) -> void:
+	var look := Basis.from_euler(Vector3(-0.22, watching._yaw, 0))
+	var head := watching.global_position + Vector3.UP * 1.9
+	var want := head + look * Vector3(0.5, 0.4, 3.4)
+	var q := PhysicsRayQueryParameters3D.create(head, want, 1)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if r:
+		want = (r.position as Vector3).lerp(head, 0.15)
+	want.y = maxf(want.y, Ground.height(want.x, want.z) + 0.4)
+	var k := 1.0 - exp(-delta * 7.0) if camera.global_position.distance_to(want) < 15.0 else 1.0
+	camera.global_transform = Transform3D(Basis(camera.global_basis.get_rotation_quaternion().slerp(look.get_rotation_quaternion(), k)), camera.global_position.lerp(want, k))
+	camera.fov = _v("view", "field_of_view")

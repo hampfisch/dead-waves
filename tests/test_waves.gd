@@ -97,3 +97,17 @@ func test_the_rest_trickle_in_over_minutes() -> void:
 			arrivals += 1
 		check(left == 0 and time > -0.01, "wave %d: all %d out in time, %.0f s to spare" % [w, all, time])
 		check(biggest <= maxi(4, ceili(all / 15.0)), "wave %d: evenly, at most %d together" % [w, biggest])
+
+
+func test_two_players_meet_half_as_many_again() -> void:
+	var one := _plan()
+	var two := _plan()
+	two.players = 2
+	for w in range(1, 14):
+		check(absf(two.size(w) - one.size(w) * 1.5) <= 1.0, "wave %d: %d for two, %d for one" % [w, two.size(w), one.size(w)])
+		check(is_equal_approx(two.toughness(w), one.toughness(w)), "with the same health")
+		var n := 0
+		for g: Array in two.groups(w, _rng()):
+			n += g[1]
+		check(n == two.size(w), "all of them come")
+	check(two.rounds_needed(8) < one.rounds_needed(8), "each needs fewer rounds than somebody alone")

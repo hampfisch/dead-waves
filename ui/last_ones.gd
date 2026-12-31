@@ -46,9 +46,12 @@ func _process(delta: float) -> void:
 func _draw() -> void:
 	if not target:
 		return
+	_show_way(target.global_position + Vector3.UP * 0.75, Color(Casino.BLOOD, (0.42 + 0.10 * sin(Time.get_ticks_msec() * 0.005)) * _shown))
+
+
+## Over it when it is on the screen, else towards it.
+func _show_way(over: Vector3, colour: Color) -> void:
 	var cam := _game.get_viewport().get_camera_3d()
-	var colour := Color(Casino.BLOOD, (0.42 + 0.10 * sin(Time.get_ticks_msec() * 0.005)) * _shown)
-	var over := target.global_position + Vector3.UP * 0.75
 	if not cam.is_position_behind(over):
 		var at := cam.unproject_position(over) * size / Vector2(_game.get_viewport().get_visible_rect().size)
 		if Rect2(Vector2.ZERO, size).grow(-30.0).has_point(at):

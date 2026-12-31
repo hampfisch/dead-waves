@@ -71,7 +71,7 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 			r.velocity = b.vel
 			r.distance = b.from.distance_to(r.position)
 			r.damage = b.damage
-			if b.pellet:  # shot loses its bite quickly
+			if b.pellet.has("fade"):  # shot loses its bite quickly
 				var spent := inverse_lerp(b.pellet.fade[0], b.pellet.fade[1], r.distance)
 				r.damage *= lerpf(1.0, b.pellet.faded, clampf(spent, 0.0, 1.0))
 				r.shot = b.pellet.shot
@@ -80,6 +80,7 @@ func _fly(b: Dictionary, delta: float, space: PhysicsDirectSpaceState3D) -> bool
 			r.ray = b.ray
 			r.by = b.by
 			r.from = b.from
+			r.ghost = b.pellet.get("ghost", false)  # a friend's: only to be seen
 			hit.emit(r)
 			b.pierce -= 1
 			if r.collider is Zombie and b.pierce > 0:

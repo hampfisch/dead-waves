@@ -36,6 +36,12 @@ func hurt(damage: float) -> bool:
 	return is_dead()
 
 
+## Helped up by a friend.
+func get_up(part: float) -> void:
+	value = maximum * part
+	_quiet = 0.0
+
+
 func advance(delta: float) -> void:
 	if is_dead():
 		return

@@ -241,6 +241,15 @@ func _make_barrier(k: int) -> void:
 	_labels.append(label)
 
 
+func at_barrier() -> bool:
+	var me := _game.player.global_position
+	for k in _barriers.size():
+		var b := _barriers[k].global_position
+		if not opened[k] and absf(b.y - me.y) < 1.5 and Vector2(b.x - me.x, b.z - me.z).length() < float(Data.building.get_value("barriers", "reach")):
+			return true
+	return false
+
+
 ## The E key. Returns false when no closed barrier is at hand.
 func use() -> bool:
 	var me := _game.player.global_position
@@ -250,6 +259,7 @@ func use() -> bool:
 			continue
 		if _game.waves.wallet.pay(price()):
 			open(k)
+			Coop.things.tell_barrier(k)
 			Sfx.play("buy")
 		else:
 			_note = "$%d needed" % price()
@@ -259,13 +269,17 @@ func use() -> bool:
 	return false
 
 
-func open(k: int) -> void:
+func open(k: int, quiet := false) -> void:
 	if opened[k]:
 		return
 	opened[k] = true
 	_falling[k] = 0.0
 	_body(k).disabled = true
 	_changed = true
+	if quiet:  # it fell before this player came
+		_falling[k] = -1.0
+		_barriers[k].visible = false
+		return
 	var at_ := _barriers[k].global_position
 	Sfx.play_at("barrier_fall", at_ + Vector3.UP, 10.0)
 	for i in 4:

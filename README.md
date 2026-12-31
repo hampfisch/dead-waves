@@ -12,7 +12,10 @@ and spend it on guns, turrets, perks and a way up the old factory beside the hig
 
 **Contains a lot of blood and gore.**
 
+**[Download the Mac app](https://github.com/hampfisch/dead-waves/releases/latest)**, alone or with a friend.
+
 ## What is in it
+- Two players over the internet with a five-letter room code: shared waves, turrets and tank, and helping each other up
 - Nine guns with simulated bullets: drop, wind and flight time, never hitscan
 - Up to 250 zombies at once, each wave half as big again as the last
 - An old brick factory with a mystery box, wall guns, perk machines and barriers, beside a water tower and a parking lot
@@ -31,6 +34,13 @@ You need a Mac with Apple Silicon and Godot 4.7.2 (the standard version, not .NE
 
 Only macOS has been tested. The target is 60 fps on a base M1 MacBook Air, but it has not yet been measured on one.
 
+## Play with a friend
+Choose **Play together** in the menu. One of you hosts and reads out the code, the other types it in. Both need the same version.
+
+Your Macs never connect to each other directly: a small relay server in between passes the messages on. It stores nothing, but the
+connection is not encrypted, and the server is a small hobby one that may be full or switched off. To run your own, start
+`relay/relay.gd` with Godot (the command is at the top of the file) and put its address in `data/online.cfg`.
+
 ## Controls
 | Key | Does |
 |---|---|
@@ -39,7 +49,7 @@ Only macOS has been tested. The target is 60 fps on a base M1 MacBook Air, but i
 | Mouse left, right, wheel | fire, aim, zoom |
 | Shift while aiming | hold your breath |
 | R | reload |
-| E, F | buy or use, buy ammo |
+| E, F | buy or use (hold E to help a fallen friend up), buy ammo |
 | L | gas lamp, between waves |
 | 1, 2, 3 | change guns |
 | Tab | god mode menu, for testing (such a run keeps no records) |

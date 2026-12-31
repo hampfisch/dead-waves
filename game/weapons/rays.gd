@@ -97,7 +97,7 @@ func clear_all() -> void:
 
 
 ## A bolt has landed. Whoever it hit directly has already taken that; this is for everybody near.
-func explode(at: Vector3, normal: Vector3, from: Vector3) -> void:
+func explode(at: Vector3, normal: Vector3, from: Vector3, harmless := false) -> void:
 	var i := _next
 	_next = (_next + 1) % SETS
 	_age[i] = 0.0
@@ -106,6 +106,8 @@ func explode(at: Vector3, normal: Vector3, from: Vector3) -> void:
 	for part: String in _sets[i]:
 		_game.effects._fire_burst(_sets[i][part], at + normal * 0.15, normal)
 	Sfx.play_at("ray_blast", at, 11.0, 0.07)
+	if harmless:  # a friend's: their own Mac works out whom it hit
+		return
 	for z in _game.horde.living():
 		var d := z.global_position.distance_to(at - Vector3.UP * clampf(at.y - z.global_position.y, 0.0, 1.7))
 		if d < _hurt and _game.horde.open_between(z.global_position, at + normal * 0.3 - Vector3.UP * 0.9):

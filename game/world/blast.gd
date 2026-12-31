@@ -229,7 +229,7 @@ func muzzle(at: Vector3, dir: Vector3) -> void:
 
 
 ## A shell went off. `from` is where it was fired.
-func explode(at: Vector3, normal: Vector3, from: Vector3) -> void:
+func explode(at: Vector3, normal: Vector3, from: Vector3, harmless := false) -> void:
 	var s := _sets[_next]
 	_next = (_next + 1) % SETS
 	var ground := Vector3(at.x, Ground.below(at.x, at.z, at.y), at.z)
@@ -256,6 +256,8 @@ func explode(at: Vector3, normal: Vector3, from: Vector3) -> void:
 	Sfx.play_at("tank_blast", at, 16.0, 0.05)
 	var gap := at.distance_to(_game.player.camera.global_position)
 	_game.tank.rock(clampf(14.0 / maxf(gap, 1.0), 0.0, 0.8))
+	if harmless:  # a friend's shell: their own Mac works out whom it hit
+		return
 	kills = 0
 	# the shock wave travels, so the farther ones fall a moment later; that also spreads the work over frames
 	var rules := _game.tank.drive

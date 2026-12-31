@@ -38,7 +38,7 @@ func _process(delta: float) -> void:
 		return
 	_edge.visible = game.tank.sighting
 	(_edge.material as ShaderMaterial).set_shader_parameter("aspect", size.x / size.y)
-	var falling: bool = game.tank.boarders.any(func(z: Zombie) -> bool: return z.aboard == Zombie.FALLING_IN)
+	var falling := game.tank.falling_in
 	_above.visible = game.tank.sighting and game.tank.prised > 0.01
 	var m := _above.material as ShaderMaterial
 	m.set_shader_parameter("open", game.tank.prised)

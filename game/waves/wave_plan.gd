@@ -3,6 +3,7 @@ extends RefCounted
 ## What each wave contains and where it comes from. Pure rules, no scene access.
 
 var _cfg: ConfigFile
+var players := 1  ## in this run
 
 
 func _init(cfg: ConfigFile) -> void:
@@ -14,7 +15,8 @@ func _v(section: String, key: String) -> Variant:
 
 
 func size(wave: int) -> int:
-	return mini(roundi(float(_v("size", "first_wave")) * pow(float(_v("size", "growth")), wave - 1)), _v("size", "largest"))
+	var more := 1.0 + float(_v("size", "per_friend")) * (players - 1)
+	return mini(roundi(float(_v("size", "first_wave")) * pow(float(_v("size", "growth")), wave - 1) * more), _v("size", "largest"))
 
 
 ## How many come at once when the wave begins.
@@ -42,13 +44,13 @@ func mix(wave: int) -> Dictionary:
 	return out
 
 
-## Rifle rounds a decent shot needs for the whole wave.
+## Rifle rounds a decent shot needs for their share of the whole wave: each player finds crates of their own.
 func rounds_needed(wave: int) -> int:
 	var types := mix(wave)
 	var n := 0.0
 	for type: String in types:
 		n += types[type] * float(_v("types", type)[5])
-	return ceili(n)
+	return ceili(n / players)
 
 
 ## The wave cut into groups that arrive together: [["shambler", 3], ...].

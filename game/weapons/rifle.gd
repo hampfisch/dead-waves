@@ -220,6 +220,7 @@ func _shoot() -> void:
 	var look := cam.global_basis
 	if not scoped:
 		look = _scatter(look, deg_to_rad(_v("handling", "hipfire_spread_degrees")) * (1.0 - _aim * 0.8))
+	Coop.shot(cam.global_position, look, gun)
 	var damage := float(_v("damage", "base")) * Perks.factor("strength")
 	var pellets: int = cfg.get_value("box", "pellets", 0)
 	_shot += 1

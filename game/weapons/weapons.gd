@@ -13,6 +13,7 @@ var held: String:  ## the gun chosen, which may still be on its way up
 		return guns[slot]
 
 var climbing := ClimbHands.new()
+var _aside := []  ## guns and slot, while lying on the ground with only a pistol
 
 @onready var rifle: Rifle = $Rifle
 
@@ -27,11 +28,37 @@ func setup(p: Player, b: Bullets) -> void:
 
 
 func reset() -> void:
+	_aside = []
 	guns = PackedStringArray([Data.economy.get_value("start", "gun")])
 	slot = 0
 	rifle.reset(held)
 	rifle.active = true
 	rifle.stow = 0.0
+
+
+## Down in a game with a friend: a pistol is all there is, their own or a loaded one.
+func lie_down() -> void:
+	if _aside:
+		return
+	_aside = [guns.duplicate(), slot]
+	rifle.state.interrupt()
+	var pistol: String = Data.player.get_value("together", "pistol")
+	if pistol not in guns or rifle.rounds_in(pistol) < 8:
+		rifle.forget(pistol)
+	guns = PackedStringArray([pistol])
+	slot = 0
+
+
+func get_up() -> void:
+	if not _aside:
+		return
+	rifle.state.interrupt()
+	var pistol := guns[0]
+	guns = _aside[0]
+	slot = _aside[1]
+	_aside = []
+	if pistol not in guns:
+		rifle.forget(pistol)
 
 
 func current() -> GunState:
@@ -79,7 +106,7 @@ func rounds() -> int:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not player.controls_on or player.vehicle or player.hands_full or player.climbing():
+	if not player.controls_on or player.floored or player.vehicle or player.hands_full or player.climbing():
 		return
 	for i in MOST:
 		if event.is_action_pressed("weapon_%d" % (i + 1)):
@@ -102,7 +129,7 @@ func switch(to: int) -> void:
 
 ## The old gun goes down before the new one comes up.
 func _process(_delta: float) -> void:
-	if player.health.is_dead() or player.vehicle or player.hands_full or player.climbing():
+	if (player.health.is_dead() and not player.floored) or player.vehicle or player.hands_full or player.climbing():
 		rifle.active = false
 		return
 	if not ready_() and rifle.stow >= 1.0:

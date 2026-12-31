@@ -30,6 +30,9 @@ var _steps := 0.0  ## how many footsteps may still sound; refills all the time
 var _ray := PhysicsRayQueryParameters3D.new()
 var _dust: GPUParticles3D
 var _game: Game
+var humans: Array[Human] = [Human.new()]  ## whom they go for: the player here, and on a host the friends
+var news: CrowdNews  ## set on a host: everything the others must hear about
+var credit := 0  ## the friend whose hit is being worked out, 0 for this Mac's own
 var _far: float
 var tank: Tank
 var buildings: Buildings
@@ -111,24 +114,70 @@ func spawn(at: Vector3, type := "shambler") -> Zombie:
 	if not z:
 		return null
 	_dead.erase(z)  # a body that sank this very frame is still listed, and would be cleaned up while walking
-	var to := _game.player.global_position - at
+	z.human = _nearest_human(at)
+	var to := z.human.at - at
 	z.spawn(at, atan2(to.x, to.z), type)
 	_live.append(z)
 	return z
 
 
+## A guest's side of spawn: the host has said which body it is.
+func enter(z: Zombie, at: Vector3, yaw: float, type: String) -> void:
+	_dead.erase(z)
+	z.human = humans[0]
+	z.spawn(at, yaw, type)
+	if z not in _live:
+		_live.append(z)
+
+
+func _look_at_humans() -> void:
+	var me := humans[0]
+	me.at = _game.player.global_position
+	me.eye = _game.player.camera.global_position
+	me.alive = not _game.player.health.is_dead()
+
+
+func _nearest_human(at: Vector3) -> Human:
+	if humans.size() == 1:
+		humans[0].at = _game.player.global_position
+		return humans[0]
+	var best: Human = null
+	for h in humans:
+		if h.alive and (not best or h.at.distance_squared_to(at) < best.at.distance_squared_to(at)):
+			best = h
+	return best if best else humans[0]
+
+
+## A friend has gone: whoever was after them looks for somebody else.
+func forget(h: Human) -> void:
+	humans.erase(h)
+	for z in _live:
+		if z.human == h:
+			z.human = humans[0]
+			z.path.clear()
+
+
 ## Everybody goes for whatever is nearest: the player or a standing turret. On another floor the walk up the stairs counts.
-func _choose(z: Zombie, player: Vector3) -> void:
-	if z.state == Zombie.ATTACK and (not z.quarry or z.quarry.up):
+func _choose(z: Zombie) -> void:
+	if z.state == Zombie.ATTACK and (not z.quarry or z.quarry.up) and z.human.alive:
 		return
 	var at := z.global_position
 	var before := z.quarry
 	var home := buildings.at(at.x, at.z)
-	var nearest := Vector2(at.x - player.x, at.z - player.z).length()
-	var house := buildings.at(player.x, player.z) if absf(at.y - player.y) > 1.0 else null
-	if house:
-		nearest = buildings.walk_length(at, home, house, house._local(player), house.footing(player))
-	nearest *= 0.85 if not before else 1.0  # a little loyal, so nobody dithers in the middle
+	var nearest := INF
+	var whom := z.human
+	for h in humans:
+		if not h.alive and humans.size() > 1:
+			continue
+		var player := h.at
+		var gap := Vector2(at.x - player.x, at.z - player.z).length()
+		var house := buildings.at(player.x, player.z) if absf(at.y - player.y) > 1.0 else null
+		if house:
+			gap = buildings.walk_length(at, home, house, house._local(player), house.footing(player))
+		gap *= 0.85 if not before and h == whom else 1.0  # a little loyal, so nobody dithers in the middle
+		if gap < nearest:
+			nearest = gap
+			z.human = h
 	z.quarry = null
 	for t in turrets.up_now:
 		var loyal := 0.85 if t == before else 1.0
@@ -139,14 +188,14 @@ func _choose(z: Zombie, player: Vector3) -> void:
 		if d < nearest:
 			nearest = d
 			z.quarry = t
-	if z.quarry != before:
+	if z.quarry != before or z.human != whom:
 		z.path.clear()
 		z.measure()
 
 
 ## What a zombie is after, on the ground.
 func goal_of(z: Zombie) -> Vector2:
-	return Vector2(z.quarry.node.position.x, z.quarry.node.position.z) if z.quarry else target_flat()
+	return Vector2(z.quarry.node.position.x, z.quarry.node.position.z) if z.quarry else z.human.flat()
 
 
 func living() -> Array[Zombie]:
@@ -160,7 +209,9 @@ func target_flat() -> Vector2:
 ## Sends `n` zombies in together from cover on one side. `side` is a compass angle in radians.
 func send_group(type: String, n: int, side: float, width: float) -> void:
 	var reach: Array = Data.zombies.get_value(type, "spawn_distance")
-	var at := find_cover(side, width, reach[0], reach[1])
+	_look_at_humans()
+	var there := humans.filter(func(h: Human) -> bool: return h.alive)  # each group picks one of the players
+	var at := find_cover(side, width, reach[0], reach[1], (there.pick_random() as Human).flat() if there.size() > 1 else target_flat())
 	for i in n:
 		var p := at
 		for attempt in 12:
@@ -172,8 +223,7 @@ func send_group(type: String, n: int, side: float, width: float) -> void:
 
 
 ## A place the player cannot see: behind ground or rock first, then outside the view, then far off.
-func find_cover(side: float, width: float, near: float, far: float) -> Vector2:
-	var c := target_flat()
+func find_cover(side: float, width: float, near: float, far: float, c := target_flat()) -> Vector2:
 	var outside := Vector2.INF
 	var farthest := Vector2.INF
 	for i in 90:
@@ -181,7 +231,7 @@ func find_cover(side: float, width: float, near: float, far: float) -> Vector2:
 			width = TAU
 		var a := side + randf_range(-0.5, 0.5) * width
 		var p := c + Vector2(sin(a), -cos(a)) * randf_range(near, far)
-		if paths.blocked(p.x, p.y) or maxf(absf(p.x), absf(p.y)) > Ground.EDGE:
+		if paths.blocked(p.x, p.y) or maxf(absf(p.x), absf(p.y)) > Ground.EDGE or _too_close(p, near):
 			continue
 		if hidden(p):
 			return p
@@ -194,24 +244,40 @@ func find_cover(side: float, width: float, near: float, far: float) -> Vector2:
 	return farthest if farthest != Vector2.INF else c + Vector2(0, -near)
 
 
-## True when ground or rock blocks the view of a standing zombie here.
+## Nobody appears beside one player because the other is far away.
+func _too_close(p: Vector2, near: float) -> bool:
+	for i in range(1, humans.size()):
+		if humans[i].alive and humans[i].flat().distance_to(p) < near or humans[0].flat().distance_to(p) < near:
+			return true
+	return false
+
+
+## True when ground or rock blocks everybody's view of a standing zombie here.
 func hidden(p: Vector2) -> bool:
-	_ray.from = _game.player.camera.global_position
+	return not _seen(Vector3(p.x, Ground.height(p.x, p.y) + 1.95, p.y), false)
+
+
+## Whether anybody can see this point. With `looking`, only those who have it on screen count.
+func _seen(at: Vector3, looking: bool, body := Vector3.INF) -> bool:
 	_ray.collision_mask = 1
-	_ray.to = Vector3(p.x, Ground.height(p.x, p.y) + 1.95, p.y)
-	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty()
+	_ray.to = at
+	for h in humans:
+		if looking and not (_game.player.camera.is_position_in_frustum(body) if h.peer == 0 else h.faces(body)):
+			continue
+		_ray.from = _game.player.camera.global_position if h.peer == 0 else h.eye
+		if get_world_3d().direct_space_state.intersect_ray(_ray).is_empty():
+			return true
+	return false
 
 
 func unseen(p: Vector2) -> bool:
-	return hidden(p) or not _game.player.camera.is_position_in_frustum(Vector3(p.x, Ground.height(p.x, p.y) + 1.0, p.y))
+	var y := Ground.height(p.x, p.y)
+	return not _seen(Vector3(p.x, y + 1.95, p.y), true, Vector3(p.x, y + 1.0, p.y))
 
 
 ## The same for a zombie, which may be upstairs.
 func out_of_sight(z: Zombie) -> bool:
-	_ray.from = _game.player.camera.global_position
-	_ray.collision_mask = 1
-	_ray.to = z.global_position + Vector3.UP * 1.6
-	return not get_world_3d().direct_space_state.intersect_ray(_ray).is_empty() or not _game.player.camera.is_position_in_frustum(z.global_position + Vector3.UP)
+	return not _seen(z.global_position + Vector3.UP * 1.6, true, z.global_position + Vector3.UP)
 
 
 ## True where a zombie at height y cannot go.
@@ -234,8 +300,8 @@ func open_between(a: Vector3, b: Vector3) -> bool:
 func move_closer(z: Zombie) -> bool:
 	if not out_of_sight(z):
 		return false
-	var to := z.flat() - target_flat()
-	var p := find_cover(atan2(to.x, -to.y), 2.5, 35.0, 90.0)
+	var to := z.flat() - z.human.flat()
+	var p := find_cover(atan2(to.x, -to.y), 2.5, 35.0, 90.0, z.human.flat())
 	if not unseen(p):
 		return false
 	z.move_to(p)
@@ -256,6 +322,9 @@ func spawn_around(near: float, far: float, yaw := 0.0, spread := PI, type := "sh
 func clear_all() -> void:
 	for z in _all:
 		z.retire()
+		z.human = humans[0]
+	if news:
+		news.clear()
 	_live.clear()
 	_dead.clear()
 	if tank:
@@ -268,13 +337,14 @@ func _process(delta: float) -> void:
 	var began := Time.get_ticks_usec()
 	_tick += 1
 	_beat = lerpf(_beat, clampf(delta, 0.004, 0.034), 0.05)
-	_find_ways()
-	if _tick % 3 == 0:
-		_spread_out()
+	_look_at_humans()
+	var guest := Coop.is_guest()  # the host's zombies are only shown here
+	if not guest:
+		_find_ways()
+		if _tick % 3 == 0:
+			_spread_out()
 	var cam := _game.player.camera
 	var eye := cam.global_position
-	var target := _game.player.global_position
-	var driver := tank and tank.manned
 	var zoom := 0.6 / tan(deg_to_rad(cam.fov) * 0.5)
 	var puffs: float = Data.zombies.get_value("dust", "puffs_per_metre")
 	var think_far: float = Data.zombies.get_value("crowd", "think_far")
@@ -284,6 +354,10 @@ func _process(delta: float) -> void:
 		var z := _live[i]
 		var p := z.global_position
 		var d := eye.distance_to(p)
+		var target := z.human.at
+		var near := d  # to whichever player is closest: what a friend sees well must think as often as what is seen here
+		for h in range(1, humans.size()):
+			near = minf(near, humans[h].eye.distance_to(p))
 		# animate at full rate only where it can be seen
 		var interval := 0.0
 		if d > 7.0:
@@ -300,27 +374,32 @@ func _process(delta: float) -> void:
 		var think := true
 		if interval > 0.0:
 			var due := (_tick + z.slot) % maxi(roundi(interval / _beat), 1) == 0
-			think = (_tick + z.slot) % maxi(roundi((think_unseen if interval >= 0.2 else think_far) / _beat), 1) == 0
+			think = (_tick + z.slot) % maxi(roundi((think_unseen if interval >= 0.2 else think_far) / _beat), 1) == 0 or near < 45.0 and near < d
 			interval = 0.0 if due else 1e6
 		elif d > 25.0:  # large in the scope: every movement of the body shows, but gliding between two thoughts does not
 			think = (_tick + z.slot) % maxi(roundi(think_scoped / _beat), 1) == 0
-		if tank and z.alive() and absf(p.x - tank.global_position.x) < 3.4 and absf(p.z - tank.global_position.z) < 3.4 and z.state != Zombie.BOARD and tank.runs_over(p):
+		if guest:
+			z.mirror(delta, interval)
+		elif tank and z.alive() and absf(p.x - tank.global_position.x) < 3.4 and absf(p.z - tank.global_position.z) < 3.4 and z.state != Zombie.BOARD and tank.runs_over(p):
 			run_over(z)
-		if z.state == Zombie.BOARD:
+		if z.state == Zombie.BOARD and not guest:
 			z.climb_in(delta, interval)
 			continue
-		if z.state == Zombie.LADDER:
+		if z.state == Zombie.LADDER and not guest:
 			z.climb_ladder(delta, interval, target)
 			continue
-		if turrets and z.alive() and ((i + _tick) % 8 == 0 or (z.quarry and not z.quarry.up)):
-			_choose(z, target)
-		if not think and d > 25.0 and not buildings.at(p.x, p.z) \
+		if not guest and turrets and z.alive() and ((i + _tick) % 8 == 0 or (z.quarry and not z.quarry.up)):
+			_choose(z)
+			target = z.human.at
+		if guest:
+			pass
+		elif not think and near > 25.0 and not buildings.at(p.x, p.z) \
 				and not (tank and absf(p.x - tank.global_position.x) < 14.0 and absf(p.z - tank.global_position.z) < 14.0) \
 				and z.coast(delta, interval):
 			pass  # far off: it glides on and thinks again in a moment
 		elif z.quarry:
 			z.tick(delta, z.quarry.node.position, interval)
-		elif driver:  # they go for the nearest place to climb the tank; those with no room up there beat on it, and nobody dodges a charging one
+		elif tank and tank.rides(z.human):  # they go for the nearest place to climb the tank; those with no room up there beat on it, and nobody dodges a charging one
 			var side := tank.foothold(p) if tank.may_climb() else tank.nearest(p)
 			z.tick(delta, Vector3(side.x, p.y if absf(p.y - target.y) < 2.6 else target.y, side.z), interval)
 		else:
@@ -390,7 +469,7 @@ func _find_ways() -> void:
 			_asked.append(z)
 			_asked_life.append(z.life)
 			from.append(z.global_position)
-			_goals.append(z.quarry.node.position if z.quarry else _game.player.global_position)
+			_goals.append(z.quarry.node.position if z.quarry else z.human.at)
 	for n in mini(4 - _asked.size(), _live.size()):
 		_turn = (_turn + 1) % _live.size()
 		var z := _live[_turn]
@@ -398,7 +477,7 @@ func _find_ways() -> void:
 			_asked.append(z)
 			_asked_life.append(z.life)
 			from.append(z.global_position)
-			_goals.append(z.quarry.node.position if z.quarry else _game.player.global_position)
+			_goals.append(z.quarry.node.position if z.quarry else z.human.at)
 	if from:
 		_ways.resize(from.size())
 		var who := PackedInt32Array()  # crawlers take no ladder, and whoever queues for one stays there
@@ -486,8 +565,35 @@ func sweep(a: Vector3, b: Vector3, skip := []) -> Dictionary:
 	return {"collider": who, "part": best[1], "position": best[2], "normal": (a - b).normalized()}
 
 
-func hit(info: Dictionary) -> Dictionary:
+func hit(info: Dictionary, by := 0) -> Dictionary:
 	var z: Zombie = info.collider
+	if Coop.is_guest():  # shown at once, but what it did to the zombie the host works out
+		Coop.report_hit(z, info)
+		Sfx.play_at("flesh_hit", info.position, 8.0)
+		z._bleed(info.position, (info.velocity as Vector3).normalized(), info.damage > 60.0, _force(info), info.part)
+		return {"lost": -1, "killed": false}
+	credit = by
+	var r := _hit(info, z)
+	credit = 0
+	return r
+
+
+func _landed(did_kill: bool, head: bool) -> void:
+	if credit:
+		Coop.credit_hit(credit, did_kill, head)
+	else:
+		landed.emit(did_kill, head)
+
+
+func _killed(z: Zombie, head: bool, distance: float) -> void:
+	if credit:
+		Coop.credit_kill(credit, z, head, distance)
+		_game.drops.consider(z)
+	else:
+		killed.emit(z, head, distance)
+
+
+func _hit(info: Dictionary, z: Zombie) -> Dictionary:
 	var living := z.alive()
 	z.by_turret = info.get("by") != null and info.by.kind != "heavy"
 	var r := z.take_hit(info.part, info.damage if not _game.cheats_menu.on.strong else 1e5, info.position, info.velocity.normalized(), _force(info))
@@ -500,10 +606,11 @@ func hit(info: Dictionary) -> Dictionary:
 	if gun:
 		if living and r.killed:
 			turrets.scored(gun)
+			credit = gun.book.owner if gun.book else 0
 	elif living and (r.killed or not again):  # one shell pays for one hit
-		landed.emit(r.killed, info.part == Wounds.HEAD)
+		_landed(r.killed, info.part == Wounds.HEAD)
 	if r.killed:
-		killed.emit(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
+		_killed(z, info.part == Wounds.HEAD, info.get("distance", 0.0))
 		gore.stain(z.global_position, randf_range(1.0, 1.7), 9.0)
 		if r.lost != Wounds.HEAD:
 			Sfx.play_at("zombie_death", info.position, 4.0, 0.1, z.voice())
@@ -519,7 +626,17 @@ func _force(info: Dictionary) -> int:
 
 
 ## Caught by an exploding shell `d` metres away. Close ones lose limbs and fly. Returns true if it died.
-func maul(z: Zombie, damage: float, at: Vector3, d: float, distance: float, reach := 0.0, throw := 0.0) -> bool:
+func maul(z: Zombie, damage: float, at: Vector3, d: float, distance: float, reach := 0.0, throw := 0.0, by := 0) -> bool:
+	if Coop.is_guest():
+		Coop.report_maul(z, damage, at, d, distance, reach, throw)
+		return false
+	credit = by
+	var dead := _maul(z, damage, at, d, distance, reach, throw)
+	credit = 0
+	return dead
+
+
+func _maul(z: Zombie, damage: float, at: Vector3, d: float, distance: float, reach: float, throw: float) -> bool:
 	var shell := reach <= 0.0
 	reach = reach if reach > 0.0 else float(Data.tank.get_value("blast", "hurt_radius"))
 	throw = throw if throw > 0.0 else float(Data.tank.get_value("blast", "throw_speed"))
@@ -534,16 +651,16 @@ func maul(z: Zombie, damage: float, at: Vector3, d: float, distance: float, reac
 			r = z.take_hit(part, minf(damage, 60.0), z.part_position(part), away)
 	if z.alive():
 		r = z.take_hit(Wounds.TORSO, damage, z.part_position(Wounds.TORSO), away)
-	landed.emit(r.killed, false)
+	_landed(r.killed, false)
 	if r.killed:
 		var speed := throw
 		if torn:
 			z.tear_apart(away * speed * randf_range(0.35, 0.95) * close + Vector3.UP * speed * randf_range(0.35, 0.9) * close, 1.5 + 3.5 * close)
-			killed.emit(z, false, distance)
+			_killed(z, false, distance)
 			Sfx.play_at("head_burst", z.global_position, 9.0)
 			return true
 		z.fling(away * speed * randf_range(0.25, 0.6) * close + Vector3.UP * maxf(1.8, speed * randf_range(0.65, 1.0) * close))
-		killed.emit(z, false, distance)
+		_killed(z, false, distance)
 		Sfx.play_at("flesh_hit", z.global_position, 8.0)
 	return r.killed
 
@@ -556,8 +673,10 @@ func run_over(z: Zombie) -> void:
 		z.take_hit([Wounds.LEG_L, Wounds.LEG_R, Wounds.ARM_L, Wounds.ARM_R].pick_random(), 100.0, at, ahead)
 	var r := z.take_hit(Wounds.TORSO, 9999.0, at, ahead) if z.alive() else {"killed": true}
 	z.flatten()
-	landed.emit(r.killed, false)
-	killed.emit(z, false, 0.0)
+	credit = tank.taken
+	_landed(r.killed, false)
+	_killed(z, false, 0.0)
+	credit = 0
 	gore.stain(z.global_position, randf_range(1.6, 2.4), 1.5)
 	gore.spray(at, (ahead + Vector3.UP).normalized(), 3.0)
 	gore.bits(at, (ahead + Vector3.UP * 0.6).normalized(), 9, 4.0)
@@ -570,8 +689,11 @@ func attack_started(z: Zombie) -> void:
 	Sfx.play_at("zombie_attack", z.global_position + Vector3.UP * 1.5, 5.0, 0.12, z.voice())
 
 
-func player_struck(damage: float, from: Vector3) -> void:
-	struck_player.emit(damage, from)
+func player_struck(damage: float, from: Vector3, who: Human) -> void:
+	if who.peer:
+		Coop.strike(who.peer, damage, from)
+	else:
+		struck_player.emit(damage, from)
 
 
 ## The player cannot walk through a standing zombie.

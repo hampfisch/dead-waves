@@ -56,6 +56,7 @@ class Turret:
 	var health := 0.0
 	var wreck := 0.0  ## seconds its remains still lie there
 	var lean := Basis()
+	var told := -1  ## the target the others have heard of
 
 
 ## One line in the list at the side of the screen: what a turret has earned, even while carried or once it is dead.
@@ -69,9 +70,12 @@ class Book:
 	var carried := false
 	var dead := false
 	var fresh := 0  ## money the screen has not shown yet
+	var owner := 0  ## 0 this Mac's player, otherwise the friend it earns for
+	var was := 0  ## the friend who has lost the connection and may want it back
 
 
-var books: Array[Book] = []
+var books: Array[Book] = []  ## this player's own
+var theirs: Array[Book] = []  ## on a host: the friends'
 var up_now: Array[Turret] = []  ## the ones standing
 var notice := 1.35
 var _carried_book: Book
@@ -362,6 +366,7 @@ func reset() -> void:
 	_clear_cases()
 	_hint_t = 0.0
 	books.clear()
+	theirs.clear()
 	_carried_book = null
 	_count = 0
 	for t in _all:
@@ -407,7 +412,7 @@ func at_shop(kind := "") -> bool:
 
 func _nearest() -> Turret:
 	for t in standing():
-		if t.node.global_position.distance_to(_game.player.global_position) < _v("place", "pick_up_reach"):
+		if t.book.owner == 0 and t.node.global_position.distance_to(_game.player.global_position) < _v("place", "pick_up_reach"):
 			return t
 	return null
 
@@ -433,11 +438,15 @@ func use() -> bool:
 			_say("$%d needed" % price(kind))
 		return true
 	var t := _nearest()
+	if t and Coop.is_guest():  # the host hands it over
+		Coop.things.ask_lift(t)
+		return true
 	if t:
 		_kind = t.kind
 		_carried_health = t.health
 		_carried_book = t.book
 		_carried_book.carried = true
+		Coop.things.tell_lifted(t)
 		_put_away(t)
 		_take()
 		Sfx.play("mag_out", -2.0)
@@ -463,8 +472,50 @@ func _open_book() -> Book:
 	return b
 
 
+## On a guest: the host has handed one over, or had no room for it.
+func hold_again(kind: String, health: float, number: int) -> void:
+	_kind = kind
+	_carried_health = health
+	_carried_book = book_of(number)
+	if not _carried_book:
+		_carried_book = _open_book()
+	_carried_book.carried = true
+	_take()
+	Sfx.play("mag_out", -2.0)
+
+
+func book_of(number: int) -> Book:
+	for b in books:
+		if b.number == number:
+			return b
+	return null
+
+
+## A friend is gone: what they set down stands on, for the player here.
+func inherit(id: int, ticket: int) -> void:
+	for t in up_now:
+		if t.book.owner == id:
+			theirs.erase(t.book)
+			t.book.owner = 0
+			t.book.was = ticket
+			_count += 1
+			t.book.number = _count
+			books.append(t.book)
+	theirs = theirs.filter(func(b: Book) -> bool: return b.owner != id)
+
+
+## And they are back: theirs again.
+func give_back(id: int, ticket: int) -> void:
+	for t in up_now:
+		if t.book.owner == 0 and t.book.was == ticket:
+			books.erase(t.book)
+			t.book.owner = id
+			theirs.append(t.book)
+
+
 ## The wave is over: broken turrets leave the list.
 func clear_dead() -> void:
+	theirs = theirs.filter(func(b: Book) -> bool: return not b.dead)
 	for i in range(books.size() - 1, -1, -1):
 		if books[i].dead:
 			books.remove_at(i)
@@ -480,49 +531,105 @@ func _take() -> void:
 	carrying = true
 	_ghost.visible = false
 	_ghost = _ghosts[_kind]
-	_game.player.hands_full = true
+	_game.player.hands_full = not _game.player.floored
 	_hint_t = 6.0
 
 
 func place() -> bool:
 	_aim_spot()
+	if carrying and (up_now.size() >= int(_v("shop", "most")) or not _spare(_kind)):  # a friend has set down the last one meanwhile
+		_game.hud.announce("No room for another turret")
+		spot_ok = false
 	if not carrying or not spot_ok:
 		Sfx.play("denied", -6.0)
 		return false
 	carrying = false
 	_game.player.hands_full = false
 	_ghost.visible = false
+	if Coop.is_guest():
+		_carried_book.carried = false
+		Coop.things.ask_turret(_kind, spot, _carried_health, _carried_book.number)
+		_carried_book = null
+		return true
 	var t := set_down(spot, _kind)
 	t.health = _carried_health
+	Coop.things.tell_turret(t)
 	Sfx.play_at("turret_down", spot.origin, 6.0)
 	return true
 
 
 func set_down(where: Transform3D, kind := "") -> Turret:
+	var t := _spare(kind)
+	if t:
+		_stand(t, where, _carried_book if _carried_book else _open_book())
+		_carried_book = null
+	return t
+
+
+## On a host: a friend sets one of theirs down.
+func set_down_for(id: int, number: int, where: Transform3D, kind: String, health: float) -> Turret:
+	var t := _spare(kind) if up_now.size() < int(_v("shop", "most")) else null
+	if not t:
+		return null
+	var book: Book = null
+	for b in theirs:
+		if b.owner == id and b.number == number:
+			book = b
+	if not book:
+		book = Book.new()
+		book.owner = id
+		book.number = number
+		theirs.append(book)
+	_stand(t, where, book)
+	t.health = clampf(health, 1.0, _v("break", "health", kind))
+	Sfx.play_at("turret_down", where.origin, 6.0)
+	return t
+
+
+## On a guest: the host says it stands there. `id` is 0 for this player's own.
+func show_up(slot: int, id: int, number: int, where: Transform3D, health: float, earned: int) -> void:
+	var t := _all[slot]
+	_put_away(t)
+	var book := book_of(number) if id == 0 else null
+	if not book:
+		book = Book.new()
+		book.owner = id
+		book.number = number
+		book.earned = earned
+		if id == 0:
+			books.append(book)
+			_count = maxi(_count, number)
+	_stand(t, where, book)
+	t.health = health
+	book.share = clampf(health / _v("break", "health", t.kind), 0.0, 1.0)
+
+
+func _spare(kind: String) -> Turret:
 	var free := _all.filter(func(t: Turret) -> bool: return not t.up and t.kind == kind)
 	free.sort_custom(func(a: Turret, b: Turret) -> bool: return a.wreck < b.wreck)  # wrecks last
-	for t: Turret in free:
-		_put_away(t)
-		t.up = true
-		up_now.append(t)
-		t.book = _carried_book if _carried_book else _open_book()
-		t.book.carried = false
-		_carried_book = null
-		t.health = _v("break", "health", kind)
-		t.was = Vector3.INF
-		t.node.global_transform = where
-		t.house = _game.buildings.at(where.origin.x, where.origin.z)
-		if t.house:
-			t.local = t.house._local(where.origin)
-			t.foot = t.house.footing(where.origin)
-		t.node.visible = true
-		t.body.disabled = false
-		t.yaw = 0.0
-		t.pitch = 0.0
-		t.due = 0.0
-		t.think = _rng.randf() * 0.15
-		return t
-	return null
+	return free[0] if free else null
+
+
+func _stand(t: Turret, where: Transform3D, book: Book) -> void:
+	_put_away(t)
+	t.up = true
+	up_now.append(t)
+	t.book = book
+	t.book.carried = false
+	t.told = -1
+	t.health = _v("break", "health", t.kind)
+	t.was = Vector3.INF
+	t.node.global_transform = where
+	t.house = _game.buildings.at(where.origin.x, where.origin.z)
+	if t.house:
+		t.local = t.house._local(where.origin)
+		t.foot = t.house.footing(where.origin)
+	t.node.visible = true
+	t.body.disabled = false
+	t.yaw = 0.0
+	t.pitch = 0.0
+	t.due = 0.0
+	t.think = _rng.randf() * 0.15
 
 
 ## Finds the flat place under the middle of the picture, or just ahead of the player.
@@ -552,7 +659,7 @@ func _aim_spot() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if carrying and _game.playing and event.is_action_pressed("fire"):
+	if carrying and _game.playing and not _game.player.floored and event.is_action_pressed("fire"):
 		place()
 
 
@@ -562,7 +669,7 @@ func _process(delta: float) -> void:
 	_note_t -= delta
 	_hint_t -= delta
 	var me := _game.player.global_position
-	_ghost.visible = carrying and _game.playing
+	_ghost.visible = carrying and _game.playing and not _game.player.floored
 	if _ghost.visible:
 		_aim_spot()
 		_ghost.global_transform = spot
@@ -574,11 +681,11 @@ func _process(delta: float) -> void:
 		if label.visible:
 			label.text = _note if _note_t > 0.0 else "%s  $%d   %s" % [TITLE[kind], price(kind), Controls.key("interact")]
 	_hint.visible = false
-	if carrying and _hint_t > 0.0:
+	if _ghost.visible and _hint_t > 0.0:
 		_hint.visible = true
 		_hint.text = "Click to set down"
 		_hint.global_position = spot.origin + Vector3.UP * 1.45
-	elif not carrying and _game.playing and not _game.tank.manned:
+	elif not carrying and _game.playing and not _game.player.floored and not _game.tank.manned:
 		var t := _nearest()
 		if t:
 			_hint.visible = true
@@ -604,9 +711,16 @@ func hurt(t: Turret, damage: float, from: Vector3) -> void:
 	if not t.up or Vector2(middle.x - from.x, middle.z - from.z).length() > _v("break", "reach"):
 		return
 	t.health -= damage if not _game.cheats_menu.on.turrets else 0.0
-	t.book.share = clampf(t.health / _v("break", "health", t.kind), 0.0, 1.0)
 	var away := (middle - from) * Vector3(1, 0, 1)
 	away = away.normalized() if away.length() > 0.05 else Vector3.BACK
+	Coop.things.tell_blow(t, away)
+	show_blow(t, away)
+
+
+## Sparks, noise, and its end when nothing is left of its health.
+func show_blow(t: Turret, away: Vector3) -> void:
+	var middle := t.node.global_transform * Vector3(0, PIVOT[t.kind], 0)
+	t.book.share = clampf(t.health / _v("break", "health", t.kind), 0.0, 1.0)
 	_game.effects.impact(middle - away * 0.15, (Vector3.UP - away).normalized(), "steel", away)
 	if t.health > 0.0:
 		Sfx.play_at("turret_hit", middle, 4.0, 0.08)
@@ -645,7 +759,8 @@ func _guard(t: Turret, delta: float) -> void:
 	t.think -= delta
 	if t.think <= 0.0:
 		t.think = 0.15
-		_choose(t)
+		if not Coop.is_guest():  # the host says whom: see `aim_at`
+			_choose(t)
 	var pivot := t.node.global_transform * Vector3(0, PIVOT[t.kind], 0)
 	var firing := false
 	if t.target and (t.target.life != t.life or not t.target.alive()):
@@ -895,12 +1010,27 @@ func _choose(t: Turret) -> void:
 			t.target = z
 			t.life = z.life
 			if z != old:
-				t.sent = 0.0
-				t.was = Vector3.INF
-				t.going = Vector3.ZERO
-				t.goal_was = Vector2.INF
-				t.drift = Vector2.ZERO
+				_begin_on(t)
 			return
+
+
+## A new target: what it knew about the last one no longer counts.
+func _begin_on(t: Turret) -> void:
+	t.sent = 0.0
+	t.was = Vector3.INF
+	t.going = Vector3.ZERO
+	t.goal_was = Vector2.INF
+	t.drift = Vector2.ZERO
+
+
+## On a guest: the host's turret has picked this one.
+func aim_at(t: Turret, z: Zombie) -> void:
+	if not t.up or t.target == z and (not z or t.life == z.life):
+		return
+	t.target = z
+	if z:
+		t.life = z.life
+		_begin_on(t)
 
 
 func _shoot(t: Turret) -> void:
@@ -910,9 +1040,10 @@ func _shoot(t: Turret) -> void:
 	if t.kind == "mini":  # wherever the barrels point right now, also in the middle of a swing
 		to = -t.head.global_basis.orthonormalized().z
 	var look := Basis.looking_at(to, Vector3.UP) * Basis.from_euler(Vector3(_rng.randfn(0, spread * 0.5), _rng.randfn(0, spread * 0.5), 0))
-	_game.bullets.fire(muzzle, look, _v("gun", "damage", t.kind), flights[t.kind], int(_v("gun", "pierce", t.kind)), false, t)
+	_game.bullets.fire(muzzle, look, _v("gun", "damage", t.kind), flights[t.kind], int(_v("gun", "pierce", t.kind)), false, t, false, Vector3.ZERO,
+		{"ghost": true, "quiet": true} if Coop.is_guest() else {})  # a guest only sees them: the host's do the harm
 	t.shots += 1
-	if t.kind == "mini" and t.target and t.on_line == 0.0:  # it sweeps: enough is on its way, on to the next one
+	if t.kind == "mini" and t.target and t.on_line == 0.0 and not Coop.is_guest():  # it sweeps: enough is on its way, on to the next one
 		t.sent += _v("gun", "damage", t.kind)
 		if t.sent > t.target.wounds.health * 1.6 + 30.0:
 			t.served[t.target] = Time.get_ticks_msec() + int(300.0 + 1.3 * muzzle.distance_to(t.target.global_position))
@@ -939,17 +1070,29 @@ func scored(t: Turret) -> void:
 	if t.book:
 		t.book.earned += pay
 		t.book.fresh += pay
+		if t.book.owner:
+			Coop.things.tell_earned(t.book)
 	else:
 		_game.waves.wallet.earn(pay, "turret")
 
 
 ## A new level begins: every turret still standing hands over what it made. A broken one has lost it.
 func pay_out() -> void:
+	if Coop.is_guest():  # the host says when and how much
+		return
 	for b in books:
+		settle_up(b)
+	for b in theirs:
 		if not b.dead and b.earned > 0:
-			_game.waves.wallet.earn(b.earned, "turret")
-			paid_out.emit(b, b.earned)
+			Coop.things.tell_paid(b)
 			b.earned = 0
+
+
+func settle_up(b: Book) -> void:
+	if not b.dead and b.earned > 0:
+		_game.waves.wallet.earn(b.earned, "turret")
+		paid_out.emit(b, b.earned)
+		b.earned = 0
 
 
 ## Zombies step round a turret instead of through it.

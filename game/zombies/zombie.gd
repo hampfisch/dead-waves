@@ -71,6 +71,15 @@ var _nums := {}  ## its type's numbers from zombies.cfg
 var _way := 0.0  ## metres of path beyond its first corner
 var by_turret := false  ## the hit now being worked out comes from a small turret: hundreds a second, so it bleeds more simply
 var _holes := 0  ## wounds shown on the skin so far
+var human: Human  ## the player it is after when it is not after a turret
+var _hush := false  ## a movement that the others need not be told about
+# on a guest's Mac: where the host last said it was, and how it gets there
+var _told := Vector3.ZERO
+var _told_yaw := 0.0
+var _told_pace := 1.0
+var _due := 0.0  ## seconds left to get there
+var _quiet := 0.0  ## seconds since it was last told
+var _drift := Vector3.ZERO
 
 var _sk: Skeleton3D
 var _body: MeshInstance3D
@@ -100,6 +109,7 @@ func _v(key: String) -> float:
 
 
 func spawn(at: Vector3, yaw: float, kind := "shambler") -> void:
+	_hush = true
 	type = kind
 	_nums = horde.numbers(kind)
 	_missed = 0.0
@@ -152,6 +162,15 @@ func spawn(at: Vector3, yaw: float, kind := "shambler") -> void:
 	_clip = ""
 	_play_walk()
 	_ap.advance(randf() * 1.4)
+	_hush = false
+	_told = at
+	_told_yaw = yaw
+	_told_pace = 1.0
+	_due = 0.0
+	_quiet = 0.0
+	_drift = Vector3.ZERO
+	if horde.news:
+		horde.news.spawn(self, at, yaw)
 	global_position = at  # else a blocked spot would leave it where its last owner fell
 	_place(Vector2(at.x, at.z))
 	_sound = global_position
@@ -185,6 +204,8 @@ func move_to(p: Vector2) -> void:
 	life += 1
 	_place(p)
 	_sound = global_position
+	if horde.news:
+		horde.news.moved(self)
 
 
 ## Dies on its own, for one that is stuck. No points, no blood.
@@ -220,6 +241,8 @@ func _play(clip: String, speed := 1.0, blend := 0.2) -> void:
 	_ap.play(clip, blend, speed)
 	_length = _ap.get_animation(clip).length / speed
 	_t = 0.0
+	if horde.news and not _hush:
+		horde.news.play(self, clip, speed, blend)
 
 
 func _play_walk() -> void:
@@ -305,7 +328,7 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 				_struck = false
 				_play(rig.one_of("crawl_attack" if wounds.crawling else "attack"), _v("attack_tempo"), 0.15)
 				horde.attack_started(self)
-			elif not quarry and gap < _v("attack_range") and horde.tank and horde.tank.manned and absf(off) < 0.9 and horde.tank.let_aboard(self):
+			elif not quarry and gap < _v("attack_range") and horde.tank and horde.tank.rides(human) and absf(off) < 0.9 and horde.tank.let_aboard(self):
 				_get_hold()
 				return
 			elif not quarry and gap < _v("attack_range") and (absf(off) < 0.7 or indoors):
@@ -330,7 +353,7 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 					horde.turrets.hurt(_prey, wounds.attack_damage(), global_position)
 					harmed = harmed or _prey.health < before
 				elif _can_reach(gap, target):
-					horde.player_struck(wounds.attack_damage(), global_position)
+					horde.player_struck(wounds.attack_damage(), global_position, human)
 					harmed = true
 			if _t >= _length + _v("attack_pause"):
 				state = WALK
@@ -372,6 +395,8 @@ func tick(delta: float, target: Vector3, interval: float) -> void:
 
 ## Thrown through the air on a true parabola, turning over on the way and coming down on its back or front.
 func fling(velocity: Vector3) -> void:
+	if horde.news:
+		horde.news.fling(self, velocity)
 	_fly = velocity
 	_knock = Vector2.ZERO
 	_free = Vector3(global_position.x, _stand + 0.01, global_position.z)
@@ -386,6 +411,8 @@ func fling(velocity: Vector3) -> void:
 
 
 func flatten() -> void:
+	if horde.news:
+		horde.news.flat(self)
 	_squash_to = 0.32
 
 
@@ -506,7 +533,7 @@ func climb_ladder(delta: float, interval: float, player: Vector3) -> void:
 			if _blow <= 0.0 and absf(p.y - rung) < 1.9 and player.distance_squared_to(global_position) < 4.0:
 				_blow = Data.zombies.get_value("ladder", "strike_seconds")
 				horde.attack_started(self)
-				horde.player_struck(wounds.attack_damage(), global_position)
+				horde.player_struck(wounds.attack_damage(), global_position, human)
 				harmed = true
 		var go := clampf(free, 0.0, _climb_speed() * delta)
 		_ap.speed_scale = go / maxf(_climb_speed() * delta, 1e-5)
@@ -637,6 +664,8 @@ func climb_in(delta: float, interval: float) -> void:
 			if _t >= tank.board_v("fall_in_seconds"):
 				tank.boarders.erase(self)
 				horde.caught_inside.emit()
+				if horde.news:
+					horde.news.off(self)
 				retire()
 				return
 	var turn := Basis(Vector3.UP, face) * Basis(Vector3.RIGHT, pitch)
@@ -736,6 +765,11 @@ func _place(at: Vector2) -> void:
 	if alive() and horde.turrets:
 		at = horde.turrets.keep_out(at, _stand)
 	_stand = Ground.below(at.x, at.y, _stand)
+	_settle(at)
+
+
+## Stands or lies there, at the height of `_stand`.
+func _settle(at: Vector2) -> void:
 	var s := scale.x
 	var lying := wounds.crawling or wounds.dead
 	_tilt = move_toward(_tilt, 1.0 if lying else 0.0, 0.03)
@@ -825,6 +859,8 @@ func take_hit(part: int, damage: float, at: Vector3, direction: Vector3, force :
 		state = STAGGER
 		_play(rig.one_of("stagger"), 1.0, 0.06)
 		_knock = Vector2(direction.x, direction.z) * 1.8
+	if horde.news:
+		horde.news.hit(self, part, at, direction, big, force, r.killed, horde.credit)
 	return r
 
 
@@ -922,13 +958,17 @@ func _lose(part: int, direction: Vector3, big: bool) -> void:
 
 ## The .50 cal through the body: it hangs open, often an arm goes with it.
 func _open_up(at: Vector3, direction: Vector3) -> void:
-	var gore := horde.gore
-	gore.throw(rig.innards[["Guts_0", "Guts_1", "Liver", "Lung"].pick_random()], who.material, Transform3D(Basis.from_euler(Vector3(randf(), randf(), randf()) * TAU), at + direction * 0.3),
-		direction * randf_range(2.0, 5.0) + Vector3.UP * randf_range(0.5, 2.5), Vector3.ONE, 0.03)
+	_spill(at, direction)
 	var arm := Wounds.ARM_L if part_position(Wounds.ARM_L).distance_squared_to(at) < part_position(Wounds.ARM_R).distance_squared_to(at) else Wounds.ARM_R
 	if wounds.has(arm) and randf() < 0.55:
 		wounds.sever(arm)
 		_lose(arm, direction, true)
+
+
+func _spill(at: Vector3, direction: Vector3) -> void:
+	var gore := horde.gore
+	gore.throw(rig.innards[["Guts_0", "Guts_1", "Liver", "Lung"].pick_random()], who.material, Transform3D(Basis.from_euler(Vector3(randf(), randf(), randf()) * TAU), at + direction * 0.3),
+		direction * randf_range(2.0, 5.0) + Vector3.UP * randf_range(0.5, 2.5), Vector3.ONE, 0.03)
 
 
 ## The 20 mm: everything above the hips comes apart, and the legs fall over by themselves.
@@ -941,6 +981,8 @@ func _burst_open(direction: Vector3) -> void:
 
 ## A shell close by: nothing holds together.
 func tear_apart(push: Vector3, wild: float) -> void:
+	if horde.news:
+		horde.news.tear(self, push, wild)
 	_flush()
 	_scatter_parts([Wounds.HEAD, Wounds.ARM_L, Wounds.ARM_R, Wounds.LEG_L, Wounds.LEG_R], push, wild, int(20 * horde.gore._v("bits_in_reach")))
 	_body.visible = false
@@ -976,3 +1018,117 @@ func _scatter_parts(limbs: Array, push: Vector3, wild: float, small: int) -> voi
 	for i in 3:
 		gore.stain(global_position + Vector3(randfn(0, 0.7), 0, randfn(0, 0.7)), randf_range(0.9, 1.5), 0.0, randf_range(0.35, 0.65))
 	gore.splash_behind(middle, push, 1.6, 9.0)
+
+
+# ---------------------------------------------------------------- on a guest's Mac: it only acts out what the host's zombies do
+
+## Everything the host rolled dice for when this one appeared.
+func look_like(its_life: int, person: ZombieRig.Person, walk: int, gone: int, colour: Vector3, size: float, pace: float) -> void:
+	life = its_life
+	_wear(person)
+	_walk = walk
+	_pace = pace
+	wounds.gone = gone
+	tint = colour
+	scale = Vector3.ONE * size
+	_body.set_instance_shader_parameter("tint", tint)
+	_body.set_instance_shader_parameter("gone", gone)
+	_play_walk()
+	_settle(flat())
+
+
+## A movement begins. It says by itself what the zombie is doing.
+func act(clip: String, speed: float, blend: float) -> void:
+	if state == OFF:
+		return
+	_play(clip, clampf(speed, -20.0, 20.0) if absf(speed) > 0.01 else 0.01, blend)
+	_length = absf(_length)
+	if clip.begins_with("crawl"):
+		wounds.crawling = true
+	if "death" in clip:
+		wounds.dead = true
+		state = DYING
+	elif "attack" in clip:
+		state = ATTACK
+		horde.attack_started(self)
+	elif clip.begins_with("stagger"):
+		state = STAGGER
+	elif clip.begins_with("ladder"):
+		state = LADDER
+	elif clip.begins_with("tank"):
+		state = BOARD
+	else:
+		state = WALK
+
+
+func hear(at: Vector3, yaw: float, pace: float) -> void:
+	var gap := clampf(_quiet, 0.03, 0.4)
+	_drift = ((at - _told) / maxf(_quiet, 0.03)).limit_length(8.0) if _quiet < 0.6 else Vector3.ZERO
+	_told = at
+	_told_yaw = yaw
+	_told_pace = pace
+	_due = gap * 1.3  # a little late on purpose, so that it never has to stop and wait for the next word
+	_quiet = 0.0
+	if absf(at.x - global_position.x) + absf(at.z - global_position.z) > 9.0:
+		global_position = at
+
+
+## Instead of tick().
+func mirror(delta: float, interval: float) -> void:
+	if state == DYING:
+		tick(delta, global_position, interval)
+		return
+	if not alive():
+		return
+	_t += delta
+	_quiet += delta
+	var at := Vector3(global_position.x, _stand, global_position.z)
+	var before := at
+	if _due > 0.0:
+		at = at.lerp(_told, minf(delta / _due, 1.0))
+		_due -= delta
+	elif _quiet < 0.7:
+		at += _drift * delta
+	_yaw = lerp_angle(_yaw, _told_yaw, 1.0 - exp(-delta * 10.0))
+	_ap.speed_scale = _told_pace
+	_stand = at.y
+	_settle(Vector2(at.x, at.z))
+	var far := Vector2(at.x - before.x, at.z - before.z).length()
+	if state == WALK:
+		step += far
+		tread += far
+	_debt += delta
+	if _debt >= interval:
+		_flush()
+
+
+## A hit, on the host's word. This player's own were shown the moment they landed.
+func show_hit(part: int, off: Vector3, dir: Vector3, big: bool, force: int, killed: bool, small: bool, gone: int, mine: bool) -> void:
+	if state == OFF:
+		return
+	_flush()
+	var at := part_position(part) + off
+	if not mine:
+		by_turret = small
+		_bleed(at, dir, big, force, part)
+		by_turret = false
+		Sfx.play_at("flesh_hit", at, 8.0)
+	var burst := killed and force == CANNON and part == Wounds.TORSO
+	if burst:
+		_burst_open(dir)
+	elif killed and force == HEAVY and part == Wounds.TORSO:
+		_spill(at, dir)
+	var lost := gone & ~wounds.gone
+	wounds.gone = gone
+	_body.set_instance_shader_parameter("gone", gone)
+	for p: int in Wounds.PARTS:
+		if lost & (1 << p) and p != Wounds.TORSO and not (p in [Wounds.FOREARM_L, Wounds.FOREARM_R, Wounds.SHIN_L, Wounds.SHIN_R] and lost & (1 << (p - 1))):
+			_lose(p, dir, big)
+			if p == Wounds.HEAD:
+				Sfx.play_at("head_burst", at, 8.0)
+	if killed:
+		wounds.dead = true
+		_knock = Vector2(dir.x, dir.z) * [1.6 if big else 0.5, 4.5, 6.0][force]
+		horde.gore.stain(global_position, randf_range(1.0, 1.7), 9.0)
+		if gone & (1 << Wounds.HEAD) == 0:
+			Sfx.play_at("zombie_death", at, 4.0, 0.1, voice())

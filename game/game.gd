@@ -7,6 +7,7 @@ signal player_died
 
 var wind := Wind.new(Data.wind)
 var playing := false
+var _wants := false  ## no menu is open, even while the player lies on the ground
 var spawn := Vector3.ZERO  ## where a run begins
 var spawn_facing := 0.0
 var _road: PackedVector3Array
@@ -102,6 +103,7 @@ func _ready() -> void:
 		building.add_child(wall_guns[i])
 		wall_guns[i].setup(self)
 	building.add_child(perks)
+	Coop.game = self
 	perks.setup(self)
 	add_child(box)
 	box.setup(self, building.spot(building.plan.gun_box), building.rotation.y + float(building.plan.gun_box[2]))
@@ -217,8 +219,15 @@ func _process(delta: float) -> void:
 
 
 func _on_hit(info: Dictionary) -> void:
+	if info.ghost and (info.ray or info.collider is Zombie):
+		if info.ray:
+			rays.explode(info.position, info.normal, info.from, true)
+		elif info.by and info.by.kind == "heavy":
+			tank.blast.small(info.position, info.normal, false)
+		return
 	if info.shell:
 		tank.blast.explode(info.position, info.normal, info.from)
+		Coop.things.tell_blast(info.position, info.normal)
 		return
 	if info.ray:
 		rays.explode(info.position, info.normal, info.from)  # then the one it hit takes the bolt itself
@@ -263,6 +272,9 @@ func _on_fell() -> void:
 
 ## A zombie has climbed into the tank: nobody survives that.
 func caught_inside() -> void:
+	if tank.taken:  # a friend sits in there
+		Coop.things.caught(tank.taken)
+		return
 	if player.health.is_dead():
 		return
 	hud.hurt_flash()
@@ -272,11 +284,20 @@ func caught_inside() -> void:
 
 func _harm(damage: float, from: Vector3) -> void:
 	if player.hurt(damage, from):
+		Sfx.play("player_death")
+		if Coop.on():  # the others fight on, and can help
+			Coop.fallen.fall()
+			return
 		player.controls_on = false
 		playing = false
-		Sfx.play("player_death")
 		waves.over()
 		player_died.emit()
+
+
+## In a game with a friend: whether this player can do anything has changed.
+func back_in() -> void:
+	playing = _wants and (not player.health.is_dead() or player.floored)
+	player.controls_on = playing
 
 
 func restart() -> void:
@@ -300,11 +321,16 @@ func restart() -> void:
 	player.revive()
 	player.place(spawn, spawn_facing)
 	weapons.reset()
+	Coop.new_run()
 
 
 func set_playing(on: bool) -> void:
-	playing = on
-	player.controls_on = on
+	_wants = on
+	if Coop.on():
+		back_in()
+	else:
+		playing = on
+		player.controls_on = on
 	if not is_test():
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if on else Input.MOUSE_MODE_VISIBLE
 	if on:
@@ -313,6 +339,8 @@ func set_playing(on: bool) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if player.floored or Coop.fallen.near:  # on the ground, or the use key helps a friend up
+		return
 	if playing and event.is_action_pressed("buy_ammo") and not tank.manned:
 		if not wall_guns.any(func(g: WallGun) -> bool: return g.buy_ammo()):
 			box.buy_ammo()

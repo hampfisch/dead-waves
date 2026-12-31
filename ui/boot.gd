@@ -14,6 +14,7 @@ var _scroll := ScrollContainer.new()
 var _settings := VBoxContainer.new()
 var _keys_page := KeysPage.new()
 var _god_page := GodPage.new()
+var _together := TogetherPage.new()
 var _god_from_play := false
 
 @onready var _view: SubViewport = $View
@@ -83,8 +84,25 @@ func _ready() -> void:
 	_god_page.start.connect(func() -> void:
 		_god_page.visible = false
 		_play())
+	Coop.began.connect(func() -> void:
+		_together.visible = false
+		_play())
+	Coop.ended.connect(func(words: String) -> void:
+		_started = false
+		_died = false
+		_show_menu(true)
+		if words:
+			_open_together())
+	Coop.all_down.connect(_on_died)
 	_show_menu(true)
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--coop="):
+			perf.scripted = true
+			perf.wants_death = true
+			var t: CoopTest = CoopShareTest.new() if "share" in arg.get_slice("=", 1) else CoopTest.new()
+			t.game = game
+			add_child(t)
+			t.start(self, arg.get_slice("=", 1), arg.get_slice("=", 2) if arg.count("=") > 1 else "")
 		if arg.begins_with("--newtest="):
 			perf.newtest(self, arg.get_slice("=", 1))
 		if arg.begins_with("--godtest="):
@@ -128,7 +146,7 @@ func _picture_loading(folder: String) -> void:
 ## Loads every model and sound by itself, four at a time, so the screen can name what is really being read.
 func _load_files() -> Array[Resource]:
 	var files: PackedStringArray = []
-	for folder: String in ["models/guns", "models/zombies", "models/building", "models/tank", "models/lamp", "models/hands", "sounds"]:
+	for folder: String in ["models/guns", "models/zombies", "models/building", "models/tank", "models/lamp", "models/hands", "models/soldier", "sounds"]:
 		for f in ResourceLoader.list_directory("res://assets/%s/" % folder):
 			if f.get_extension() in ["glb", "wav", "ogg"] and not f.contains("_hands") and not f.contains("standin"):
 				files.append("res://assets/%s/%s" % [folder, f])
@@ -137,7 +155,8 @@ func _load_files() -> Array[Resource]:
 	var busy: PackedStringArray = []
 	var next := 0
 	while next < files.size() or busy:
-		while busy.size() < 4 and next < files.size():
+		# whatever needs other files waits for them: asked for side by side, both would sometimes read the same one
+		while busy.size() < 4 and next < files.size() and not (busy and (files[next] == LEVEL or files[next].ends_with("scn") or busy[0].ends_with("scn"))):
 			if ResourceLoader.load_threaded_request(files[next]) == OK:
 				busy.append(files[next])
 			next += 1
@@ -178,8 +197,13 @@ func _build_menu() -> void:
 	_menu.add_child(_results)
 	_play_button = _button("Play", _play)
 	_button("Restart", func() -> void:
+		if Coop.on() or (Coop.role == Coop.HOST and Coop.friends):  # also when a friend has come back
+			Coop.begin()
+			return
 		game.restart()
 		_play())
+	_button("Play together", _open_together)
+	_button("Leave the game", Coop.stop)
 	_button("Controls", _open_keys)
 	_button("God mode", _open_god.bind(false))
 	_scroll.name = "Settings"  # only this part scrolls, so Quit stays in reach however small the window is
@@ -221,6 +245,12 @@ func _build_menu() -> void:
 	_keys_page.visible = false
 	_keys_page.theme = _menu.theme
 	$Layer.add_child(_keys_page)
+	_together.visible = false
+	_together.theme = _menu.theme
+	_together.closed.connect(func() -> void:
+		_together.visible = false
+		_menu.visible = true)
+	$Layer.add_child(_together)
 	_keys_page.closed.connect(_close_keys)
 	$Layer.get_viewport().size_changed.connect(_fit_menu, CONNECT_DEFERRED)
 
@@ -254,6 +284,11 @@ func _close_god() -> void:
 		_play()
 	else:
 		_show_menu(not _started)
+
+
+func _open_together() -> void:
+	_menu.visible = false
+	_together.visible = true
 
 
 func _open_keys() -> void:
@@ -302,14 +337,17 @@ func _show_menu(title: bool) -> void:
 	for item in _menu.get_children():  # settings can wait until the next pause
 		item.visible = not _died or item.name in ["Heading", "Restart", "God mode", "Quit"]
 	_play_button.text = "Resume" if _started and not _died else "Play"
-	(_menu.get_node("Restart") as Button).visible = _started
+	(_menu.get_node("Restart") as Button).visible = _started and not Coop.is_guest()
+	(_menu.get_node("Play together") as Button).visible = not _started and not _died
+	(_menu.get_node("Leave the game") as Button).visible = Coop.role != Coop.ALONE and _started
+	(_menu.get_node("God mode") as Button).visible = not Coop.on()  # it changes the zombies of one player only
 	_show_results()
 	_back.color.a = 0.45 if not title else 0.35
 	_keys_page.visible = false
 	_scroll.scroll_vertical = 0
 	_fit_menu.call_deferred()
 	game.set_playing(false)
-	get_tree().paused = not title
+	get_tree().paused = not title and not Coop.on()  # nobody can stop the time for a friend
 
 
 func _show_results() -> void:
@@ -319,6 +357,8 @@ func _show_results() -> void:
 	if _died:
 		_results.text = "Wave  %d%s\nScore  %s%s\nKills  %d      Headshots  %d      Longest  %d m\n\n%s\n" % [game.waves.wave, "   new best" if s.new_best_wave else "",
 			Score.grouped(s.points), "   new best" if s.new_best_points else "", s.kills, s.headshots, roundi(s.longest), best]
+		if Coop.is_guest():
+			_results.text += "\nThe host can start again.\n"
 	else:
 		_results.text = best
 
@@ -333,6 +373,8 @@ func _hide_menu() -> void:
 ## Let the fall play out, then offer a restart. The level stays loaded.
 func _on_died() -> void:
 	if perf.running or (perf.scripted and not perf.wants_death):
+		return
+	if Coop.on() and not Coop.over:  # the friend fights on
 		return
 	_died = true
 	await get_tree().create_timer(1.8).timeout
@@ -353,12 +395,14 @@ func _input(event: InputEvent) -> void:
 		if _keys_page.take(event):
 			get_viewport().set_input_as_handled()
 		return
+	if _together.visible:
+		return
 	if _god_page.visible:
 		if event.is_action_pressed("pause") or event.is_action_pressed("god_menu"):
 			_close_god()
 			get_viewport().set_input_as_handled()
 		return
-	if game and event.is_action_pressed("god_menu") and not (perf and perf.running) and _god_page.cheats and (_menu.visible or game.playing):
+	if game and event.is_action_pressed("god_menu") and not Coop.on() and not (perf and perf.running) and _god_page.cheats and (_menu.visible or game.playing):
 		_open_god(not _menu.visible)
 		get_viewport().set_input_as_handled()
 		return

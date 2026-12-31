@@ -16,7 +16,7 @@ func setup(game: Game) -> void:
 
 func _process(_delta: float) -> void:
 	var p := _game.player
-	var on := _game.rifle.visible and not p.vehicle and not p.hands_full and not p.health.is_dead()
+	var on := _game.rifle.visible and not p.vehicle and not p.hands_full and (not p.health.is_dead() or p.floored)
 	var seen := (1.0 - smoothstep(0.0, 0.45, _game.rifle._aim)) * float(Data.player.get_value("crosshair", "strength")) if on else 0.0
 	var gap := tan(deg_to_rad(_game.rifle._v("handling", "hipfire_spread_degrees"))) / tan(deg_to_rad(p.camera.fov) * 0.5) * size.y * 0.5
 	if absf(seen - _seen) > 0.002 or absf(gap - _gap) > 0.25:

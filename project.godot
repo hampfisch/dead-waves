@@ -11,7 +11,7 @@ config_version=5
 [application]
 
 config/name="Dead Waves"
-config/version="2.0"
+config/version="2.3"
 run/main_scene="res://ui/boot.tscn"
 config/use_custom_user_dir=true
 config/custom_user_dir_name="Godot/app_userdata/Dead Meridian"
@@ -26,6 +26,7 @@ Data="*res://game/core/data.gd"
 Controls="*res://game/core/controls.gd"
 Settings="*res://game/core/settings.gd"
 Sfx="*res://game/core/sfx.gd"
+Coop="*res://game/net/coop.gd"
 
 [display]
 

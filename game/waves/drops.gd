@@ -84,6 +84,11 @@ func on_map() -> Array[Node3D]:
 
 
 func _on_killed(z: Zombie, _head: bool, _distance: float) -> void:
+	if not Coop.is_guest():  # the host throws the dice for everybody
+		consider(z)
+
+
+func consider(z: Zombie) -> void:
 	if _game.waves.state != WaveLoop.FIGHT:
 		return
 	if _game.waves.wave != _wave:
@@ -94,19 +99,35 @@ func _on_killed(z: Zombie, _head: bool, _distance: float) -> void:
 
 
 func drop(at: Vector3) -> void:
-	for d in _pool:
-		if not d.visible:
-			d.position = Vector3(at.x, Ground.below(at.x, at.z, at.y), at.z)
-			d.set_meta("left", _v("seconds"))
-			d.visible = true
+	for i in POOL:
+		if not _pool[i].visible:
+			var here := Vector3(at.x, Ground.below(at.x, at.z, at.y), at.z)
+			appear(i, here, _v("seconds"))
 			in_wave += 1
-			Sfx.play_at("ammo_pickup", d.global_position, 6.0)
+			Coop.things.tell_drop(i, here, _v("seconds"))
 			return
+
+
+func appear(i: int, at: Vector3, left: float) -> void:
+	_pool[i].position = at
+	_pool[i].set_meta("left", left)
+	_pool[i].visible = true
+	Sfx.play_at("ammo_pickup", at, 6.0)
+
+
+## Everybody's guns and the tank, wherever they are.
+func fill_up(i: int) -> void:
+	_put_away(_pool[i])
+	_game.weapons.fill_spares()
+	_game.tank.drive.restock()  # wherever it stands
+	_game.hud.announce("Max Ammo", Color(0.75, 1.0, 0.78))
+	Sfx.play("max_ammo")
 
 
 func _process(delta: float) -> void:
 	var player := _game.player.global_position
-	for d in _pool:
+	for i in POOL:
+		var d := _pool[i]
 		if not d.visible:
 			continue
 		var left: float = float(d.get_meta("left")) - delta
@@ -119,9 +140,10 @@ func _process(delta: float) -> void:
 		(d.get_node("Label") as Node3D).visible = d.position.distance_squared_to(player) < 1600.0
 		if left <= 0.0:
 			_put_away(d)
-		elif _game.playing and absf(d.position.y - player.y) < 2.2 and Vector2(d.position.x - player.x, d.position.z - player.z).length() < _v("reach") + (1.6 if _game.player.vehicle else 0.0):
-			_put_away(d)
-			_game.weapons.fill_spares()
-			_game.tank.drive.restock()  # wherever it stands
-			_game.hud.announce("Max Ammo", Color(0.75, 1.0, 0.78))
-			Sfx.play("max_ammo")
+		elif _game.playing and not _game.player.health.is_dead() and absf(d.position.y - player.y) < 2.2 and Vector2(d.position.x - player.x, d.position.z - player.z).length() < _v("reach") + (1.6 if _game.player.vehicle else 0.0):
+			if Coop.on():
+				_put_away(d)
+				d.visible = Coop.is_host()  # until the host has counted it
+				Coop.things.take_drop(i)
+			else:
+				fill_up(i)

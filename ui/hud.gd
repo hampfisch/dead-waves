@@ -18,6 +18,7 @@ var _offer_text := Label.new()
 var _offer_key := key_cap("L")
 var wave_show := WaveShow.new()
 var last_ones := LastOnes.new()
+var fallen_view := FallenView.new()
 var _turn := Label.new()
 var _turn_seen := 0.0
 
@@ -40,6 +41,9 @@ func setup(g: Game) -> void:
 	casino.setup(g)
 	add_child(last_ones)
 	last_ones.setup(g)
+	fallen_view.theme = $Money.theme
+	add_child(fallen_view)
+	fallen_view.setup(g)
 	wave_show.theme = $Money.theme
 	add_child(wave_show)
 	wave_show.setup()

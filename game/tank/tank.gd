@@ -19,13 +19,20 @@ class Junk:
 	var left: float  ## share of its height once flat
 	var flat := 0.0
 	var radius: float
+	var number: int  ## the same on every Mac
 
 
 var drive := TankDrive.new(Data.tank)
 var rig := TankRig.new()
 var blast := Blast.new()
 var body := AnimatableBody3D.new()
-var manned := false
+var manned := false  ## this Mac's player sits inside
+var taken := 0:  ## the friend who does, 0 for nobody. Their Mac moves it then, this one follows
+	set(id):
+		if id and id != taken:
+			hear(pack())  # until their first news it stays where it stands
+		taken = id
+var falling_in := false  ## a zombie is dropping through the hatch
 var sighting := false
 var home := Transform3D()
 var gun_yaw := 0.0  ## relative to the hull, radians
@@ -70,6 +77,9 @@ var _whine: AudioStreamPlayer
 var _revs := 0.0
 var _shown_keys := false
 var _cue := 99.0
+var _far_engine: AudioStreamPlayer3D  ## heard from outside, when a friend drives
+var _far_tracks: AudioStreamPlayer3D
+var _news := {"at": Vector2.ZERO, "yaw": 0.0, "speed": 0.0, "turn": 0.0, "gun": Vector2.ZERO, "t": 0.0}
 
 
 func _v(section: String, key: String) -> float:
@@ -129,6 +139,12 @@ func setup(game: Game) -> void:
 	_roar = Sfx.make_loop("tank_run")
 	_clatter = Sfx.make_loop("tank_track")
 	_whine = Sfx.make_loop("tank_turret")
+	_far_engine = Sfx.make_loop_3d("tank_run")
+	_far_tracks = Sfx.make_loop_3d("tank_track")
+	for loop: AudioStreamPlayer3D in [_far_engine, _far_tracks]:
+		loop.unit_size = 9.0
+		loop.max_distance = 260.0
+		add_child(loop)
 	_find_junk()
 
 
@@ -144,6 +160,9 @@ func reset() -> void:
 	if manned:
 		_game.player.board(null)
 	manned = false
+	taken = 0
+	prised = 0.0
+	falling_in = false
 	sighting = false
 	drive = TankDrive.new(Data.tank)
 	pedals = Vector2.ZERO
@@ -177,6 +196,8 @@ func reset() -> void:
 	_place(1.0)
 	for loop: AudioStreamPlayer in [_engine, _roar, _clatter, _whine]:
 		loop.stop()
+	_far_engine.stop()
+	_far_tracks.stop()
 
 
 func flat() -> Vector2:
@@ -192,8 +213,23 @@ func use() -> bool:
 		return true
 	if _game.player.health.is_dead() or not in_reach():
 		return false
-	_enter()
+	if taken:
+		_game.hud.announce("%s is in the tank" % (Coop.friends[taken] as Friend).title if taken in Coop.friends else "The tank is taken")
+	elif Coop.is_guest():
+		Coop.things.ask_tank()
+	else:
+		_enter()
+		Coop.things.tell_crew()
 	return true
+
+
+func occupied() -> bool:
+	return manned or taken != 0
+
+
+## Whether this one sits inside.
+func rides(h: Human) -> bool:
+	return manned and h.peer == 0 or taken != 0 and h.peer == taken
 
 
 func in_reach() -> bool:
@@ -244,6 +280,7 @@ func _leave() -> void:
 	p.place(best, facing)
 	p.pitch = gaze
 	Sfx.play("tank_hatch", -3.0)
+	Coop.things.tell_out()
 
 
 # ---------------------------------------------------------------- driving
@@ -262,7 +299,7 @@ func _process(delta: float) -> void:
 	var working := manned and _game.playing
 	var throttle := 0.0
 	var steer := 0.0
-	var brake := not manned
+	var brake := not occupied()
 	if working:
 		throttle = clampf(Input.get_axis("move_back", "move_forward") + pedals.x, -1.0, 1.0)
 		steer = clampf(Input.get_axis("move_right", "move_left") + pedals.y, -1.0, 1.0)
@@ -270,10 +307,13 @@ func _process(delta: float) -> void:
 	var ahead := -Basis(Vector3.UP, _yaw).z
 	_mind_boarders()
 	var climb := (Ground.height(_at.x + ahead.x * 2.5, _at.y + ahead.z * 2.5) - Ground.height(_at.x - ahead.x * 2.5, _at.y - ahead.z * 2.5)) / 5.0
-	_road = lerpf(_road, 1.0 if _game._road_distance(Vector3(_at.x, 0, _at.y)) < 4.0 else 0.0, 1.0 - exp(-delta * 6.0)) if manned or drive.speed != 0.0 else _road
-	drive.advance(delta, throttle, steer, brake, climb, _road > 0.5)
-	if drive.speed != 0.0 or drive.turn != 0.0:
-		_move(delta)
+	_road = lerpf(_road, 1.0 if _game._road_distance(Vector3(_at.x, 0, _at.y)) < 4.0 else 0.0, 1.0 - exp(-delta * 6.0)) if occupied() or drive.speed != 0.0 else _road
+	if taken:
+		_follow(delta)
+	else:
+		drive.advance(delta, throttle, steer, brake, climb, _road > 0.5)
+		if drive.speed != 0.0 or drive.turn != 0.0:
+			_move(delta)
 	rig.rolled[0] += drive.left_track() * delta
 	rig.rolled[1] += drive.right_track() * delta
 	_fold(delta)
@@ -282,12 +322,103 @@ func _process(delta: float) -> void:
 	_leave_marks()
 	_blow_dust(delta, throttle)
 	_sound(delta, throttle, steer)
-	_hatch = prised if prised > 0.0 else move_toward(_hatch, 0.0 if manned else 1.0, delta / 0.7)
+	_sound_outside(delta)
+	_hatch = prised if prised > 0.0 else move_toward(_hatch, 0.0 if occupied() else 1.0, delta / 0.7)
 	rig.open_hatch(prised if prised > 0.0 else smoothstep(0.0, 1.0, _hatch))
-	_label.visible = not manned and _game.playing and global_position.distance_to(_game.player.global_position) < 14.0
+	_label.visible = not occupied() and _game.playing and global_position.distance_to(_game.player.global_position) < 14.0
 	if manned:
 		_game.player.ride_to(Vector3(_at.x, global_position.y, _at.y))
 	_look(delta)
+
+
+# ---------------------------------------------------------------- a friend at the wheel
+
+## Where it is and what it does, for the others.
+func pack() -> PackedByteArray:
+	var b := StreamPeerBuffer.new()
+	b.put_float(_at.x)
+	b.put_float(_at.y)
+	for v in [_yaw, drive.speed, drive.turn, gun_yaw, gun_pitch, drive.reload]:
+		b.put_half(v)
+	b.put_u8(drive.shells)
+	return b.data_array
+
+
+func hear(data: PackedByteArray, at_once := false) -> void:
+	if data.size() != 21:
+		return
+	var b := StreamPeerBuffer.new()
+	b.data_array = data
+	var at := Vector2(b.get_float(), b.get_float())
+	var v := PackedFloat32Array()
+	for i in 6:
+		v.append(b.get_half())
+	for x in [at.x, at.y] + Array(v):
+		if not is_finite(x) or absf(x) > 2000.0:
+			return
+	drive.shells = mini(b.get_u8(), int(_v("gun", "shells")))
+	drive.reload = clampf(v[5], 0.0, _v("gun", "reload_time"))
+	_news = {"at": at, "yaw": v[0], "speed": clampf(v[1], -20.0, 20.0), "turn": clampf(v[2], -4.0, 4.0), "gun": Vector2(v[3], v[4]), "t": 0.0}
+	if at_once:
+		_at = at
+		_yaw = v[0]
+		gun_yaw = v[3]
+		gun_pitch = v[4]
+		_height = _fit()[0]
+
+
+## Glides to where the driver's Mac must have it by now.
+func _follow(delta: float) -> void:
+	_news.t += delta
+	var before := drive.speed
+	drive.reload = maxf(0.0, drive.reload - delta)
+	var k := 1.0 - exp(-delta * 10.0)
+	var late := minf(_news.t, 0.3)
+	var going := _news.speed as float if _news.t < 1.5 else 0.0
+	drive.speed = lerpf(drive.speed, going, k)
+	drive.turn = lerpf(drive.turn, _news.turn if _news.t < 1.5 else 0.0, k)
+	drive.pull = lerpf(drive.pull, (drive.speed - before) / maxf(delta, 0.001), 1.0 - exp(-delta * 9.0))
+	var yaw: float = _news.yaw + _news.turn * late
+	var ahead := -Basis(Vector3.UP, yaw).z
+	var goal: Vector2 = _news.at + Vector2(ahead.x, ahead.z) * going * late
+	if _at.distance_to(goal) < 8.0:
+		_at = _at.lerp(goal, k) + Vector2(ahead.x, ahead.z) * drive.speed * delta * (1.0 - k)
+	else:  # too far to glide: set down there, or the springs would throw it into the air
+		_at = goal
+		_height = _fit()[0]
+		_height_v = 0.0
+	_yaw = lerp_angle(_yaw, yaw, k)
+	gun_yaw = lerp_angle(gun_yaw, _news.gun.x, k)
+	gun_pitch = lerpf(gun_pitch, _news.gun.y, k)
+
+
+## A friend has fired it.
+func seen_firing(at: Vector3, dir: Vector3) -> void:
+	_recoil = _v("gun", "recoil_metres")
+	_tilt_v += Vector2(cos(gun_yaw), sin(gun_yaw)) * _v("gun", "kick") * 9.0
+	Sfx.play_at("tank_shot", at, 14.0, 0.02)
+	blast.muzzle(at, dir)
+
+
+func _sound_outside(delta: float) -> void:
+	if not taken:
+		if _far_engine.playing:
+			_far_engine.volume_db -= delta * 40.0
+			_far_tracks.volume_db -= delta * 40.0
+			if _far_engine.volume_db < -45.0:
+				_far_engine.stop()
+				_far_tracks.stop()
+		return
+	if not _far_engine.playing:
+		_far_engine.volume_db = -40.0
+		_far_tracks.volume_db = -40.0
+		_far_engine.play()
+		_far_tracks.play()
+	var pace := maxf(absf(drive.left_track()), absf(drive.right_track()))
+	_far_engine.pitch_scale = 0.62 + clampf(pace / 9.0, 0.0, 1.0) * 0.7
+	_far_engine.volume_db = lerpf(_far_engine.volume_db, -4.0 + minf(pace, 6.0) * 0.8, 1.0 - exp(-delta * 5.0))
+	_far_tracks.pitch_scale = clampf(0.55 + pace * 0.075, 0.4, 1.6)
+	_far_tracks.volume_db = lerpf(_far_tracks.volume_db, lerpf(-46.0, 0.0, clampf(sqrt(pace / 7.0), 0.0, 1.0)), 1.0 - exp(-delta * 6.0))
 
 
 ## Offset (right, back) from the middle, turned with the hull.
@@ -311,6 +442,8 @@ func _free(p: Vector2, yaw: float) -> bool:
 		var cs: CollisionShape3D = what.shape_owner_get_owner(what.shape_find_owner(h.shape))
 		if _junk.has(cs):
 			if absf(drive.speed) > 0.5:
+				if _junk[cs] not in _flat:
+					Coop.things.tell_junk(_junk[cs].number)
 				_flatten(_junk[cs])
 			else:
 				fits = false
@@ -427,6 +560,7 @@ func _find_junk() -> void:
 			j.left = CRUSHABLE[kind]
 			j.radius = maxf(0.4, mmi.multimesh.mesh.get_aabb().size.z * 0.5)
 			j.at = t.origin + mmi.position
+			j.number = _junk.size()
 			_junk[cs] = j
 
 
@@ -446,6 +580,22 @@ func _flatten(j: Junk) -> void:
 		drive.speed *= 0.72
 
 
+## Numbers of everything flat, for somebody who comes later.
+func flattened() -> PackedInt32Array:
+	return PackedInt32Array(_flat.map(func(j: Junk) -> int: return j.number))
+
+
+func flatten_number(i: int, quiet := false) -> void:
+	for j: Junk in _junk.values():
+		if j.number == i and j not in _flat:
+			if quiet:
+				_folding.append(j)
+				_flat.append(j)
+				j.shape.disabled = true
+			else:
+				_flatten(j)
+
+
 func _fold(delta: float) -> void:
 	for i in range(_folding.size() - 1, -1, -1):
 		var j := _folding[i]
@@ -463,12 +613,19 @@ func board_v(key: String) -> float:
 
 ## Lets one more zombie jump on, if there is room and the tank is slow enough.
 func let_aboard(z: Zombie) -> bool:
-	if not manned or absf(drive.speed) > board_v("climbs_below") or boarders.size() >= int(board_v("most")) or not _game.playing:
+	if not occupied() or absf(drive.speed) > board_v("climbs_below") or boarders.size() >= int(board_v("most")) or not (_game.playing or Coop.on()):
 		return false
 	if boarders.is_empty():
-		_game.hud.announce("They are climbing on the tank!", Color(1.0, 0.35, 0.25))
+		if manned:
+			warn()
+		else:
+			Coop.things.warn_driver()
 	boarders.append(z)
 	return true
+
+
+func warn() -> void:
+	_game.hud.announce("They are climbing on the tank!", Color(1.0, 0.35, 0.25))
 
 
 func may_climb() -> bool:
@@ -502,15 +659,18 @@ func may_prise(z: Zombie) -> bool:
 
 
 func _mind_boarders() -> void:
+	if Coop.is_guest():  # the host tells how far the hatch is open
+		return
 	if boarders.is_empty():
 		prised = 0.0
 	for i in range(boarders.size() - 1, -1, -1):
 		var z := boarders[i]
 		if z.state != Zombie.BOARD:
 			boarders.remove_at(i)
-		elif not manned or (absf(drive.speed) > board_v("shaken_off_above") and z.aboard < Zombie.PRYING):
+		elif not occupied() or (absf(drive.speed) > board_v("shaken_off_above") and z.aboard < Zombie.PRYING):
 			z.fall_off()
 			boarders.remove_at(i)
+	falling_in = boarders.any(func(z: Zombie) -> bool: return z.aboard == Zombie.FALLING_IN)
 
 
 func crushing() -> bool:
@@ -671,6 +831,7 @@ func fire() -> bool:
 	_shake = 1.0
 	Sfx.play("tank_shot", 1.0, 0.02)
 	blast.muzzle(m.origin, bore())
+	Coop.things.tell_tank_shot(m.origin, bore())
 	return true
 
 
@@ -772,7 +933,8 @@ func _blow_dust(delta: float, throttle: float) -> void:
 		var side := 1.0 if randf() < 0.5 else -1.0
 		var at := to_global(Vector3(TankRig.TREAD_X * side + randfn(0, 0.15), 0.15, (2.3 if drive.speed >= 0.0 else -2.3) + randfn(0, 0.4)))
 		_dust.emit_particle(Transform3D(Basis(), at), _game.wind.velocity * 0.4 + global_basis.z * drive.speed * 0.12 + Vector3(randfn(0, 0.5), randf_range(0.5, 1.5), randfn(0, 0.5)), Color.WHITE, Color.WHITE, Gore.FLAGS)
-	if manned:
+	if occupied():
+		throttle = clampf(drive.speed, -1.0, 1.0) if taken else throttle
 		_smoke_due += delta * (5.0 + 16.0 * absf(throttle) * clampf(1.4 - absf(drive.speed) / 9.0, 0.2, 1.0))
 		while _smoke_due > 1.0:
 			_smoke_due -= 1.0

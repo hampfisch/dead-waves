@@ -131,6 +131,11 @@ func clip(key: String) -> Variant:
 	return cfg.get_value("clips", key)
 
 
+## Every movement there is, for numbering them.
+func clip_names() -> PackedStringArray:
+	return (template.find_child("AnimationPlayer") as AnimationPlayer).get_animation_list()
+
+
 ## Some movements come in several versions.
 func one_of(key: String) -> String:
 	return (clip(key) as Array).pick_random()

@@ -56,7 +56,7 @@ func reset() -> void:
 
 
 func begin() -> void:
-	if state == IDLE:
+	if state == IDLE and not Coop.is_guest():
 		_rest(float(Data.waves.get_value("timing", "first_countdown")))
 
 
@@ -129,7 +129,24 @@ func _save() -> void:
 		score.record(wave)
 
 
+## On a guest's Mac: how far the host's waves are.
+func hear(its_state: int, its_wave: int, its_clock: float, queued: int) -> void:
+	var before := state
+	state = its_state
+	wave = its_wave
+	clock = its_clock
+	_queue = [["", queued]] if queued > 0 else []
+	if state == BREAK and before != BREAK:
+		if wave > 0:
+			cleared.emit()
+		_game.crates.restock(plan, wave + 1, _game.weapons.rounds())
+		coming.emit(wave + 1)
+
+
 func _process(delta: float) -> void:
+	if Coop.is_guest():
+		clock = maxf(clock - delta, 0.0) if state == BREAK else clock
+		return
 	if held or _game.horde.frozen:
 		return
 	if state == BREAK:

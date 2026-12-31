@@ -17,6 +17,7 @@ var building := _load("building")
 var daylight := _load("daylight")
 var lamps := _load("lamps")
 var perks := _load("perks")
+var online := _load("online")
 
 
 ## Test runs may change the crowd: -- --window --most=150
